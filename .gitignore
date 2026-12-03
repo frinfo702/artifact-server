@@ -11,3 +11,7 @@ dist/
 .pytest_cache/
 pylock.toml
 .direnv/
+
+# Third-party agent skills: restored from skills-lock.json, not redistributed
+.agents/
+.claude/skills/
