@@ -1,0 +1,31 @@
+{
+  "name": "artifact-server",
+  "main": "src/entry.py",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["python_workers"],
+  // The Worker runs first so it can route by host name: app vs. usercontent.
+  "assets": {
+    "directory": "./web/dist",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "not_found_handling": "single-page-application"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "artifact-server",
+      // Replace with the id from `wrangler d1 create artifact-server` before deploying.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "artifact-server-blobs" }],
+  "vars": {
+    "APP_HOST": "localhost",
+    "CONTENT_HOST": "usercontent.localhost"
+  }
+  // Production: set APP_HOST/CONTENT_HOST to your domain and add
+  // "routes": [{ "pattern": "app.example.com", "custom_domain": true },
+  //            { "pattern": "usercontent.example.com", "custom_domain": true }],
+  // "workers_dev": false, "preview_urls": false
+}

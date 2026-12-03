@@ -1,0 +1,13 @@
+.venv/
+src/vendor/
+python_modules/
+__pycache__/
+node_modules/
+web/dist/
+.wrangler/
+.dev.vars
+.venv-workers/
+dist/
+.pytest_cache/
+pylock.toml
+.direnv/
