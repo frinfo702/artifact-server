@@ -1,20 +1,15 @@
-import { StrictMode, useEffect, useState } from "react";
+import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { DocPage } from "./DocPage";
+import { ListPage } from "./ListPage";
+import { useRoute } from "./router";
+import "./styles.css";
 
 function App() {
-  const [health, setHealth] = useState("…");
-  useEffect(() => {
-    fetch("/api/health")
-      .then((r) => r.json())
-      .then((j: { ok: boolean }) => setHealth(j.ok ? "ok" : "ng"))
-      .catch(() => setHealth("unreachable"));
-  }, []);
-  return (
-    <main>
-      <h1>Artifacts</h1>
-      <p>API: {health}</p>
-    </main>
-  );
+  const route = useRoute();
+  if (route.name === "list") return <ListPage />;
+  if (route.name === "artifact") return <DocPage key={route.id} id={route.id} checkpoint={route.checkpoint} />;
+  return <p className="notice">ページが見つかりません。<a href="/">一覧へ</a></p>;
 }
 
 createRoot(document.getElementById("root")!).render(
