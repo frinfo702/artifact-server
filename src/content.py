@@ -17,11 +17,13 @@ async def serve(env, request, url) -> Response:
     if len(parts) < 3 or parts[1] != "v" or request.method not in ("GET", "HEAD"):
         return Response("not found", status=404)
     token, path = parts[2], (parts[3] if len(parts) > 3 else "")
+    # ponytail: support.js (the .dc.html runtime) is not served yet; it comes
+    # with the design viewer.
     rows = await db.all(
         env,
         "SELECT f.sha256, f.media_type FROM versions v"
         " JOIN files f ON f.version_id = v.id"
-        " WHERE v.content_token = ? AND f.path = COALESCE(NULLIF(?, ''), v.entry_path)",
+        " WHERE v.content_token = ? AND f.path = ?",
         token,
         path,
     )

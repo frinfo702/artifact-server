@@ -21,10 +21,10 @@
   ],
   "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "artifact-server-blobs" }],
   "vars": {
-    "APP_HOST": "localhost",
-    "CONTENT_HOST": "usercontent.localhost"
+    "APP_ORIGIN": "http://localhost:8787",
+    "CONTENT_ORIGIN": "http://usercontent.localhost:8787"
   }
-  // Production: set APP_HOST/CONTENT_HOST to your domain and add
+  // Production: set APP_ORIGIN/CONTENT_ORIGIN to your domain and add
   // "routes": [{ "pattern": "app.example.com", "custom_domain": true },
   //            { "pattern": "usercontent.example.com", "custom_domain": true }],
   // "workers_dev": false, "preview_urls": false

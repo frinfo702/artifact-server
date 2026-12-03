@@ -1,6 +1,7 @@
 -- Versions are immutable. An artifact only moves its current_version_id pointer.
 CREATE TABLE artifacts (
   id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('doc', 'design')),
   title TEXT NOT NULL,
   current_version_id TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
@@ -8,12 +9,15 @@ CREATE TABLE artifacts (
   deleted_at TEXT
 );
 
+-- UNIQUE (artifact_id, number) is the write lock: two writers on the same
+-- base both try number = base + 1, and the second batch fails as a whole.
 CREATE TABLE versions (
   id TEXT PRIMARY KEY,
   artifact_id TEXT NOT NULL REFERENCES artifacts(id),
   number INTEGER NOT NULL,
   content_token TEXT NOT NULL UNIQUE,
-  entry_path TEXT NOT NULL,
+  author TEXT NOT NULL CHECK (author IN ('agent', 'human')),
+  base_version_id TEXT REFERENCES versions(id),
   note TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   UNIQUE (artifact_id, number)

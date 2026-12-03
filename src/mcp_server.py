@@ -7,31 +7,20 @@ SDK if we ever need resources, prompts or server-initiated messages.
 
 import json
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import ValidationError
 
-import db
+import artifacts as arts
 
 SUPPORTED_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
 
-
-# One pydantic model per tool: its JSON Schema is the tool's inputSchema,
-# and model_validate() checks what the agent sent.
-class ListArtifacts(BaseModel):
-    """List published artifacts, newest first."""
-
-    limit: int = Field(20, ge=1, le=100, description="How many to return.")
-
-
-async def list_artifacts(env, args: ListArtifacts) -> list[dict]:
-    return await db.all(
-        env,
-        "SELECT id, title, current_version_id, updated_at FROM artifacts"
-        " WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT ?",
-        args.limit,
-    )
-
-
-TOOLS = {"list_artifacts": (ListArtifacts, list_artifacts)}
+# name -> (args model, handler). The model's docstring is the tool description,
+# its JSON Schema the inputSchema, and model_validate() checks what was sent.
+TOOLS = {
+    "publish": (arts.Publish, lambda env, a: arts.publish(env, a, author="agent")),
+    "edit": (arts.EditFile, lambda env, a: arts.edit(env, a, author="agent")),
+    "read": (arts.Read, arts.read),
+    "list_artifacts": (arts.ListArtifacts, arts.list_artifacts),
+}
 
 
 def tool_list() -> list[dict]:
@@ -41,10 +30,21 @@ def tool_list() -> list[dict]:
     ]
 
 
+def text_result(value, is_error: bool = False) -> dict:
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+    return {"content": [{"type": "text", "text": text}], "isError": is_error}
+
+
 async def call_tool(env, name: str, args: dict) -> dict:
     model, run = TOOLS[name]
-    result = await run(env, model.model_validate(args))
-    return {"content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}]}
+    # Bad arguments and refused operations go back as tool errors, so the agent
+    # reads why and can correct itself.
+    try:
+        return text_result(await run(env, model.model_validate(args)))
+    except ValidationError as e:
+        return text_result(f"invalid arguments: {e}", is_error=True)
+    except arts.ArtifactError as e:
+        return text_result(f"{type(e).__name__}: {e}", is_error=True)
 
 
 async def handle(env, message: dict) -> dict | None:
@@ -74,8 +74,5 @@ async def handle(env, message: dict) -> dict | None:
         name = params.get("name")
         if name not in TOOLS:
             return err(-32602, f"unknown tool: {name}")
-        try:
-            return ok(await call_tool(env, name, params.get("arguments") or {}))
-        except ValidationError as e:
-            return err(-32602, f"invalid arguments: {e}")
+        return ok(await call_tool(env, name, params.get("arguments") or {}))
     return err(-32601, f"method not found: {method}")
