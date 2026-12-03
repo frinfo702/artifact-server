@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse, Response
 
 import artifacts as arts
 import mcp_server
-from auth import require_token
+from auth import require_token, require_user
 
 app = FastAPI()
 
@@ -20,31 +20,44 @@ async def health():
     return {"ok": True}
 
 
-api = APIRouter(prefix="/api", dependencies=[Depends(require_token)])
+# The browser only reads. Writes come from agents and the CLI, with the token.
+read_api = APIRouter(prefix="/api", dependencies=[Depends(require_user)])
+write_api = APIRouter(prefix="/api", dependencies=[Depends(require_token)])
 
 
-@api.get("/artifacts")
+@read_api.get("/artifacts")
 async def list_artifacts(request: Request, kind: arts.Kind | None = None, limit: int = 20):
     return await arts.list_artifacts(request.scope["env"], arts.ListArtifacts(kind=kind, limit=limit))
 
 
-@api.get("/artifacts/{artifact_id}")
-async def read(request: Request, artifact_id: str, version: int | None = None, path: str | None = None):
-    args = arts.Read(artifact_id=artifact_id, version=version, path=path)
+@read_api.get("/artifacts/{artifact_id}")
+async def read(request: Request, artifact_id: str, checkpoint: int | None = None, path: str | None = None):
+    args = arts.Read(artifact_id=artifact_id, checkpoint=checkpoint, path=path)
     return await arts.read(request.scope["env"], args)
 
 
-@api.post("/publish")
+@read_api.get("/artifacts/{artifact_id}/checkpoints")
+async def checkpoints(request: Request, artifact_id: str):
+    return await arts.checkpoints(request.scope["env"], artifact_id)
+
+
+@write_api.post("/publish")
 async def publish(request: Request, body: arts.Publish):
-    return await arts.publish(request.scope["env"], body, author="human")
+    return await arts.publish(request.scope["env"], body)
 
 
-@api.post("/edit")
+@write_api.post("/edit")
 async def edit(request: Request, body: arts.EditFile):
-    return await arts.edit(request.scope["env"], body, author="human")
+    return await arts.edit(request.scope["env"], body)
 
 
-app.include_router(api)
+@write_api.post("/commit")
+async def commit(request: Request, body: arts.Commit):
+    return await arts.commit(request.scope["env"], body)
+
+
+app.include_router(read_api)
+app.include_router(write_api)
 
 
 @app.post("/mcp", dependencies=[Depends(require_token)])

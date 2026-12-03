@@ -1,4 +1,6 @@
--- Versions are immutable. An artifact only moves its current_version_id pointer.
+-- A version is an immutable set of files. The artifact's current version is
+-- either a checkpoint (number set by commit, kept for good) or the draft
+-- (number NULL), which the next publish replaces and deletes.
 CREATE TABLE artifacts (
   id TEXT PRIMARY KEY,
   kind TEXT NOT NULL CHECK (kind IN ('doc', 'design')),
@@ -9,16 +11,12 @@ CREATE TABLE artifacts (
   deleted_at TEXT
 );
 
--- UNIQUE (artifact_id, number) is the write lock: two writers on the same
--- base both try number = base + 1, and the second batch fails as a whole.
 CREATE TABLE versions (
   id TEXT PRIMARY KEY,
   artifact_id TEXT NOT NULL REFERENCES artifacts(id),
-  number INTEGER NOT NULL,
+  number INTEGER,
   content_token TEXT NOT NULL UNIQUE,
-  author TEXT NOT NULL CHECK (author IN ('agent', 'human')),
-  base_version_id TEXT REFERENCES versions(id),
-  note TEXT,
+  message TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   UNIQUE (artifact_id, number)
 );

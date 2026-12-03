@@ -1,10 +1,12 @@
-"""Artifacts: publish, edit, read, list.
+"""Artifacts: publish, edit, commit, read, list.
 
 The rules live here once; api.py and mcp_server.py only translate in and out.
 An artifact is a doc or a design. Each version is an immutable set of files
-(bytes in R2 by sha256, the path -> sha256 table in D1). Writers name the
-version they last saw (base_version); if it is no longer current, nothing is
-written and they are told to read again.
+(bytes in R2 by sha256, the path -> sha256 table in D1). publish and edit
+replace the artifact's draft; commit keeps the draft for good as a numbered
+checkpoint, like a git commit. Writers name the version they last saw
+(base_version); if it is no longer current, nothing is written and they are
+told to read again.
 """
 
 import base64 as b64
@@ -21,7 +23,6 @@ import blobs
 import db
 
 Kind = Literal["doc", "design"]
-Author = Literal["agent", "human"]
 
 DOC_FILE = "doc.md"
 CANVAS_FILE = "canvas.json"
@@ -73,13 +74,17 @@ class FileIn(BaseModel):
 
 
 class Publish(BaseModel):
-    """Create an artifact, or publish a new version of one.
+    """Create an artifact, or change its files.
 
-    New artifact: give kind, title and every file. New version: give
-    artifact_id and base_version (the version you last saw); the files you send
-    replace or add to that version's files, paths in `remove` are dropped, and
-    everything else is kept. If base_version is not the current version,
-    nothing is published: read the artifact again and redo your change.
+    New artifact: give kind, title and every file. Change: give artifact_id and
+    base_version (the `version` you last saw); the files you send replace or
+    add to its files, paths in `remove` are dropped, and everything else is
+    kept. If base_version is not the current version, nothing is published:
+    read the artifact again and redo your change.
+
+    Each publish replaces the draft, and the draft it replaces is gone. To keep
+    a state for good, call commit: it becomes a numbered checkpoint that read
+    can open later.
 
     kind "doc": a document. doc.md (Markdown) holds the whole text; images go
     under assets/ and are linked relatively (![](assets/chart.png)).
@@ -95,17 +100,16 @@ class Publish(BaseModel):
     `class Component extends DCLogic { renderVals() {…} }`. Its <head> loads
     <script src="./support.js"></script>. Images go under assets/.
 
-    Returns the new version number, the review URL to give the person, and
-    the file list.
+    Returns the new `version` (pass it as base_version next time), the review
+    URL to give the person, and the file list.
     """
 
     artifact_id: str | None = None
-    base_version: int | None = Field(None, ge=1, description="Required for a new version.")
+    base_version: str | None = Field(None, description="Required to change an existing artifact.")
     kind: Kind | None = Field(None, description="Required for a new artifact.")
     title: str | None = Field(None, min_length=1, max_length=200)
     files: list[FileIn] = Field(default_factory=list, max_length=MAX_FILES)
-    remove: list[str] = Field(default_factory=list, description="Paths to drop from the new version.")
-    note: str | None = Field(None, max_length=2000, description="What changed, in a line.")
+    remove: list[str] = Field(default_factory=list, description="Paths to drop.")
 
 
 class Replacement(BaseModel):
@@ -114,7 +118,7 @@ class Replacement(BaseModel):
 
 
 class EditFile(BaseModel):
-    """Change one text file of an artifact by replacing exact text, as a new version.
+    """Change one text file of an artifact by replacing exact text. Like publish, it replaces the draft.
 
     Prefer this to publish for a small change. Edits apply in order; each
     old_text must occur exactly once in the file as it stands when that edit
@@ -124,19 +128,28 @@ class EditFile(BaseModel):
     """
 
     artifact_id: str
-    base_version: int = Field(ge=1)
+    base_version: str
     path: str
     edits: list[Replacement] = Field(min_length=1, max_length=64)
-    note: str | None = Field(None, max_length=2000)
+
+
+class Commit(BaseModel):
+    """Keep the artifact's current draft for good as the next numbered
+    checkpoint, with a message saying what changed, like a git commit. Commit
+    when a piece of work is done or the person asks; drafts between commits
+    are not kept."""
+
+    artifact_id: str
+    message: str = Field(min_length=1, max_length=2000)
 
 
 class Read(BaseModel):
     """Read an artifact: its kind, title, current version and file list, plus
     one file's text. The file is `path` if given, else doc.md for a doc and
-    canvas.json for a design. Give version to read an older one."""
+    canvas.json for a design. Give checkpoint to read a committed state."""
 
     artifact_id: str
-    version: int | None = Field(None, ge=1)
+    checkpoint: int | None = Field(None, ge=1)
     path: str | None = None
 
 
@@ -207,7 +220,7 @@ async def load(env, artifact_id: str, number: int | None = None) -> tuple[dict, 
     )
     if art is None:
         raise NotFound(f"no artifact {artifact_id}")
-    cols = "id, number, content_token, author, note, created_at"
+    cols = "id, number, content_token, message, created_at"
     if number is None:
         ver = await db.first(env, f"SELECT {cols} FROM versions WHERE id = ?", art["current_version_id"])
     else:
@@ -215,7 +228,7 @@ async def load(env, artifact_id: str, number: int | None = None) -> tuple[dict, 
             env, f"SELECT {cols} FROM versions WHERE artifact_id = ? AND number = ?", artifact_id, number
         )
     if ver is None:
-        raise NotFound(f"{artifact_id} has no version {number}")
+        raise NotFound(f"{artifact_id} has no checkpoint {number}")
     return art, ver
 
 
@@ -231,8 +244,10 @@ def summary(env, art: dict, ver: dict, manifest: dict[str, dict]) -> dict:
         "artifact_id": art["id"],
         "kind": art["kind"],
         "title": art["title"],
-        "version": ver["number"],
-        "review_url": f"{env.APP_ORIGIN}/a/{art['id']}/v/{ver['number']}",
+        "version": ver["id"],
+        "checkpoint": ver["number"],  # None: the draft
+        "created_at": ver["created_at"],
+        "review_url": f"{env.APP_ORIGIN}/a/{art['id']}" + (f"/v/{ver['number']}" if ver["number"] else ""),
         "content_url": f"{env.CONTENT_ORIGIN}/v/{ver['content_token']}/",
         "files": [{"path": p, "size": f["size"], "media_type": f["media_type"]} for p, f in manifest.items()],
     }
@@ -272,37 +287,49 @@ async def check_kind(env, kind: str, manifest: dict[str, dict], new: dict[str, b
         raise Invalid(f"canvas.json: order names paths not in boards: {', '.join(unlisted)}")
 
 
-async def commit(env, art: dict | None, ver: dict | None, kind: str, title: str | None,
-                 manifest: dict[str, dict], author: str, note: str | None) -> dict:
+async def save(env, art: dict | None, ver: dict | None, kind: str, title: str | None,
+               manifest: dict[str, dict]) -> dict:
+    """Write manifest as the artifact's new current version, in one batch."""
     version_id = "ver_" + secrets.token_hex(8)
     token = secrets.token_urlsafe(16)  # 128 bits: the content URL is the capability
-    if art is None or ver is None:
-        artifact_id, number, base_id = "art_" + secrets.token_hex(8), 1, None
-        head = [("INSERT INTO artifacts (id, kind, title, current_version_id) VALUES (?, ?, ?, ?)",
-                 (artifact_id, kind, title, version_id))]
-        tail = []
-    else:
-        artifact_id, number, base_id = art["id"], ver["number"] + 1, ver["id"]
-        head = []
-        tail = [("UPDATE artifacts SET current_version_id = ?, title = COALESCE(?, title),"
-                 " updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
-                 (version_id, title, artifact_id))]
-    insert_version = (
-        "INSERT INTO versions (id, artifact_id, number, content_token, author, base_version_id, note)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (version_id, artifact_id, number, token, author, base_id, note),
-    )
-    insert_files = [
+    files = [
         ("INSERT INTO files (version_id, path, sha256, size, media_type) VALUES (?, ?, ?, ?, ?)",
          (version_id, path, f["sha256"], f["size"], f["media_type"]))
         for path, f in manifest.items()
     ]
-    try:
-        await db.batch(env, head + [insert_version] + insert_files + tail)
-    except Exception as e:
-        if "UNIQUE" in str(e) and base_id is not None:
-            raise Conflict(f"version {number} was published meanwhile: read the artifact again and redo your change") from None
-        raise
+    if art is None or ver is None:
+        artifact_id = "art_" + secrets.token_hex(8)
+        await db.batch(env, [
+            ("INSERT INTO artifacts (id, kind, title, current_version_id) VALUES (?, ?, ?, ?)",
+             (artifact_id, kind, title, version_id)),
+            ("INSERT INTO versions (id, artifact_id, content_token) VALUES (?, ?, ?)",
+             (version_id, artifact_id, token)),
+            *files,
+        ])
+    else:
+        artifact_id, base = art["id"], ver["id"]
+        try:
+            await db.batch(env, [
+                # The write lock: move the pointer only if it is still on base...
+                ("UPDATE artifacts SET current_version_id = ?, title = COALESCE(?, title),"
+                 " updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+                 " WHERE id = ? AND current_version_id = ?",
+                 (version_id, title, artifact_id, base)),
+                # ...and if it was not, a NULL token fails NOT NULL and the
+                # whole batch rolls back. changes() is the UPDATE's row count.
+                ("INSERT INTO versions (id, artifact_id, content_token)"
+                 " VALUES (?, ?, CASE WHEN changes() = 1 THEN ? END)",
+                 (version_id, artifact_id, token)),
+                *files,
+                # The draft we replaced is gone; a checkpoint stays.
+                ("DELETE FROM files WHERE version_id = ?"
+                 " AND EXISTS (SELECT 1 FROM versions WHERE id = ? AND number IS NULL)", (base, base)),
+                ("DELETE FROM versions WHERE id = ? AND number IS NULL", (base,)),
+            ])
+        except Exception as e:
+            if "NOT NULL" in str(e):
+                raise Conflict("the artifact changed meanwhile: read it again and redo your change") from None
+            raise
     art, ver = await load(env, artifact_id)
     return summary(env, art, ver, manifest)
 
@@ -310,7 +337,7 @@ async def commit(env, art: dict | None, ver: dict | None, kind: str, title: str 
 # --- operations
 
 
-async def publish(env, args: Publish, author: Author) -> dict:
+async def publish(env, args: Publish) -> dict:
     for f in args.files:
         check_path(f.path)
     for p in args.remove:
@@ -322,18 +349,18 @@ async def publish(env, args: Publish, author: Author) -> dict:
         if args.kind is None or args.title is None:
             raise Invalid("a new artifact needs kind and title")
         if args.base_version is not None or args.remove:
-            raise Invalid("base_version and remove are only for a new version: give artifact_id too")
+            raise Invalid("base_version and remove are only for an existing artifact: give artifact_id too")
         art = ver = None
         manifest: dict[str, dict] = {}
         kind = args.kind
     else:
         if args.base_version is None:
-            raise Invalid("give base_version: the version you last saw")
+            raise Invalid("give base_version: the version you last read or published")
         art, ver = await load(env, args.artifact_id)
         if args.kind is not None and args.kind != art["kind"]:
             raise Invalid(f"{art['id']} is a {art['kind']}; kind cannot change")
-        if args.base_version != ver["number"]:
-            raise Conflict(f"current version is {ver['number']}, not {args.base_version}: read it and redo your change")
+        if args.base_version != ver["id"]:
+            raise Conflict(f"current version is {ver['id']}, not {args.base_version}: read it and redo your change")
         if not args.files and not args.remove:
             raise Invalid("nothing to publish: send files or remove")
         manifest = await manifest_of(env, ver["id"])
@@ -360,14 +387,14 @@ async def publish(env, args: Publish, author: Author) -> dict:
     # unreferenced blobs behind. Harmless (content-addressed); add a GC if R2 cost matters.
     for data in new.values():
         await blobs.put(env, data)
-    return await commit(env, art, ver, kind, args.title, manifest, author, args.note)
+    return await save(env, art, ver, kind, args.title, manifest)
 
 
-async def edit(env, args: EditFile, author: Author) -> dict:
+async def edit(env, args: EditFile) -> dict:
     check_path(args.path)
     art, ver = await load(env, args.artifact_id)
-    if args.base_version != ver["number"]:
-        raise Conflict(f"current version is {ver['number']}, not {args.base_version}: read it and redo your change")
+    if args.base_version != ver["id"]:
+        raise Conflict(f"current version is {ver['id']}, not {args.base_version}: read it and redo your change")
     entry = (await manifest_of(env, ver["id"])).get(args.path)
     if entry is None:
         raise NotFound(f"{art['id']} has no file {args.path}")
@@ -379,19 +406,34 @@ async def edit(env, args: EditFile, author: Author) -> dict:
         if count != 1:
             raise Invalid(f"edits[{i}]: old_text occurs {count} times; it must occur exactly once")
         text = text.replace(e.old_text, e.new_text, 1)
-    change = Publish(artifact_id=art["id"], base_version=ver["number"],
-                     files=[FileIn(path=args.path, text=text)], note=args.note)
-    return await publish(env, change, author)
+    change = Publish(artifact_id=art["id"], base_version=ver["id"], files=[FileIn(path=args.path, text=text)])
+    return await publish(env, change)
+
+
+async def commit(env, args: Commit) -> dict:
+    art, ver = await load(env, args.artifact_id)
+    if ver["number"] is not None:
+        raise Invalid(f"nothing to commit: the current version is already checkpoint {ver['number']}")
+    # One statement, so two commits cannot take the same number.
+    await db.run(
+        env,
+        "UPDATE versions SET message = ?, number ="
+        " (SELECT COALESCE(MAX(number), 0) + 1 FROM versions WHERE artifact_id = ?)"
+        " WHERE id = ? AND number IS NULL",
+        args.message, art["id"], ver["id"],
+    )
+    art, ver = await load(env, art["id"])
+    return summary(env, art, ver, await manifest_of(env, ver["id"]))
 
 
 async def read(env, args: Read) -> dict:
-    art, ver = await load(env, args.artifact_id, args.version)
+    art, ver = await load(env, args.artifact_id, args.checkpoint)
     manifest = await manifest_of(env, ver["id"])
     out = summary(env, art, ver, manifest)
     path = args.path or (DOC_FILE if art["kind"] == "doc" else CANVAS_FILE)
     entry = manifest.get(path)
     if entry is None:
-        raise NotFound(f"{art['id']} version {ver['number']} has no file {path}")
+        raise NotFound(f"{art['id']} has no file {path} in that version")
     if is_text(entry["media_type"]):
         out["file"] = {"path": path, "text": await blob_text(env, entry["sha256"])}
     else:
@@ -399,10 +441,20 @@ async def read(env, args: Read) -> dict:
     return out
 
 
+async def checkpoints(env, artifact_id: str) -> list[dict]:
+    await load(env, artifact_id)  # 404 if missing or deleted
+    return await db.all(
+        env,
+        "SELECT number AS checkpoint, message, created_at FROM versions"
+        " WHERE artifact_id = ? AND number IS NOT NULL ORDER BY number DESC",
+        artifact_id,
+    )
+
+
 async def list_artifacts(env, args: ListArtifacts) -> list[dict]:
     return await db.all(
         env,
-        "SELECT a.id AS artifact_id, a.kind, a.title, v.number AS version, a.updated_at"
+        "SELECT a.id AS artifact_id, a.kind, a.title, v.number AS checkpoint, a.updated_at"
         " FROM artifacts a JOIN versions v ON v.id = a.current_version_id"
         " WHERE a.deleted_at IS NULL AND (?1 IS NULL OR a.kind = ?1)"
         " ORDER BY a.updated_at DESC LIMIT ?2",

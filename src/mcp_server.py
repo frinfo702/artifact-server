@@ -16,8 +16,9 @@ SUPPORTED_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
 # name -> (args model, handler). The model's docstring is the tool description,
 # its JSON Schema the inputSchema, and model_validate() checks what was sent.
 TOOLS = {
-    "publish": (arts.Publish, lambda env, a: arts.publish(env, a, author="agent")),
-    "edit": (arts.EditFile, lambda env, a: arts.edit(env, a, author="agent")),
+    "publish": (arts.Publish, arts.publish),
+    "edit": (arts.EditFile, arts.edit),
+    "commit": (arts.Commit, arts.commit),
     "read": (arts.Read, arts.read),
     "list_artifacts": (arts.ListArtifacts, arts.list_artifacts),
 }
