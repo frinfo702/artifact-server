@@ -11,7 +11,7 @@
 # Zero Trust must be enabled on the account once (dashboard > Zero Trust).
 #
 # The first run asks for infra/terraform.tfvars, or reads ACCOUNT_ID, APP_HOST,
-# CONTENT_HOST and ALLOWED_EMAILS (comma separated) from the environment.
+# CONTENT_HOST, MCP_HOST and ALLOWED_EMAILS (comma separated) from the environment.
 # ARTIFACT_TOKEN (the CLI/MCP bearer token) is generated on the first deploy and
 # printed once; ROTATE_TOKEN=1 replaces it.
 set -euo pipefail
@@ -43,23 +43,29 @@ if [[ ! -f infra/terraform.tfvars ]]; then
   account_id=$(ask ACCOUNT_ID "Cloudflare account id")
   app_host=$(ask APP_HOST "App host (web UI, API, MCP), e.g. app.example.com")
   content_host=$(ask CONTENT_HOST "Content host, e.g. usercontent.example.com")
+  mcp_host=$(ask MCP_HOST "Remote MCP host, e.g. mcp.example.com")
   emails=$(ask ALLOWED_EMAILS "Emails allowed to sign in, comma separated")
   emails=$(tr ',' '\n' <<<"$emails" | sed 's/^ *//; s/ *$//; /^$/d; s/.*/"&"/' | paste -sd, -)
   (umask 077; cat >infra/terraform.tfvars <<EOF
 account_id     = "$account_id"
 app_host       = "$app_host"
 content_host   = "$content_host"
+mcp_host       = "$mcp_host"
 allowed_emails = [$emails]
 EOF
   )
   echo "setup: wrote infra/terraform.tfvars"
+fi
+# tfvars written before the MCP host existed.
+if ! grep -q '^mcp_host' infra/terraform.tfvars; then
+  printf 'mcp_host       = "%s"\n' "$(ask MCP_HOST "Remote MCP host, e.g. mcp.example.com")" >>infra/terraform.tfvars
 fi
 
 tf init -input=false
 tf apply "$@"
 
 cfg=$(<wrangler.jsonc)
-for k in app_host content_host d1_database_id cf_access_aud cf_access_team_domain; do
+for k in app_host content_host mcp_host d1_database_id cf_access_aud cf_access_mcp_aud cf_access_team_domain; do
   cfg=${cfg//REPLACE_$k/$(tf output -raw "$k")}
 done
 if [[ $cfg == *REPLACE_[a-z]* ]]; then
@@ -88,6 +94,7 @@ fi
 app_host=$(tf output -raw app_host)
 echo
 echo "Deployed: https://$app_host (Access) and https://$(tf output -raw content_host)"
+echo "Remote MCP (sign in through Access): https://$(tf output -raw mcp_host)/mcp"
 if [[ -n $new_token ]]; then
   echo "New ARTIFACT_TOKEN, shown only now. For the CLI and MCP clients:"
   echo "  export ARTIFACT_URL=https://$app_host ARTIFACT_TOKEN=$new_token"

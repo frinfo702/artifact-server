@@ -9,7 +9,7 @@ import {
   newBlockId,
 } from "@artifact/core";
 import { D1CatalogStore } from "../adapters/d1-catalog.js";
-import { authenticateTokenOnly } from "../auth.js";
+import { authenticateMcp } from "../auth.js";
 import { publishDesign, readDesign } from "../design.js";
 import type { Env } from "../env.js";
 import { ArtifactError } from "../errors.js";
@@ -347,7 +347,7 @@ export function createMcpRouter() {
   const mcp = new Hono<{ Bindings: Env }>();
 
   mcp.post("/", async (c) => {
-    const actor = authenticateTokenOnly(c);
+    const actor = await authenticateMcp(c);
     if (!actor) {
       return c.json({ error: "unauthorized" }, 401, { "WWW-Authenticate": "Bearer" });
     }
@@ -406,6 +406,8 @@ export function createMcpRouter() {
     }
     return err(-32601, `method not found: ${msg.method}`);
   });
+  // Streamable HTTP: no server-initiated SSE stream.
+  mcp.get("/", (c) => c.body(null, 405, { Allow: "POST" }));
 
   return mcp;
 }
