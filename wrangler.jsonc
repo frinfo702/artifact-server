@@ -50,7 +50,8 @@
     "production": {
       "routes": [
         { "pattern": "REPLACE_app_host", "custom_domain": true },
-        { "pattern": "REPLACE_content_host", "custom_domain": true }
+        { "pattern": "REPLACE_content_host", "custom_domain": true },
+        { "pattern": "REPLACE_mcp_host", "custom_domain": true }
       ],
       // Off: one shared host would put untrusted artifact HTML on the app origin.
       "workers_dev": false,
@@ -71,7 +72,9 @@
         "APP_ORIGIN": "https://REPLACE_app_host",
         "CONTENT_ORIGIN": "https://REPLACE_content_host",
         "CF_ACCESS_TEAM_DOMAIN": "REPLACE_cf_access_team_domain",
-        "CF_ACCESS_AUD": "REPLACE_cf_access_aud"
+        "CF_ACCESS_AUD": "REPLACE_cf_access_aud",
+        "MCP_ORIGIN": "https://REPLACE_mcp_host",
+        "CF_ACCESS_MCP_AUD": "REPLACE_cf_access_mcp_aud"
       }
     }
   }

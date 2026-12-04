@@ -15,6 +15,9 @@ export interface Env {
   LOCAL_DEV?: string;
   CF_ACCESS_TEAM_DOMAIN?: string;
   CF_ACCESS_AUD?: string;
+  // Remote MCP host behind its own Access application (Managed OAuth).
+  MCP_ORIGIN?: string;
+  CF_ACCESS_MCP_AUD?: string;
 }
 
 export interface BlobStore {

@@ -77,8 +77,10 @@ function base64UrlToBytes(str: string): Uint8Array {
   return out;
 }
 
-async function verifyCfAccessJwt(env: Env, jwt: string): Promise<Actor | null> {
-  if (!env.CF_ACCESS_TEAM_DOMAIN || !env.CF_ACCESS_AUD) return null;
+// Returns the signed-in email (or sub) when jwt is a valid Access token for the
+// Access application whose AUD tag is aud, else null.
+export async function verifyCfAccessJwt(env: Env, jwt: string, aud: string | undefined): Promise<string | null> {
+  if (!env.CF_ACCESS_TEAM_DOMAIN || !aud) return null;
   const parts = jwt.split(".");
   if (parts.length !== 3) return null;
 
@@ -94,7 +96,7 @@ async function verifyCfAccessJwt(env: Env, jwt: string): Promise<Actor | null> {
       sub?: string;
     };
 
-    if (!payload.aud?.includes(env.CF_ACCESS_AUD)) return null;
+    if (!payload.aud?.includes(aud)) return null;
     if (!payload.exp || payload.exp * 1000 < Date.now()) return null;
 
     const certsUrl = `https://${env.CF_ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs`;
@@ -122,14 +124,7 @@ async function verifyCfAccessJwt(env: Env, jwt: string): Promise<Actor | null> {
     const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, sig as BufferSource, data as BufferSource);
     if (!valid) return null;
 
-    const email = payload.email ?? payload.sub ?? "cf-user";
-    const id = `human:${email}`;
-    return {
-      id,
-      name: email.split("@")[0] || email,
-      kind: "human",
-      color: pickColor(id),
-    };
+    return payload.email ?? payload.sub ?? null;
   } catch {
     return null;
   }
@@ -154,8 +149,11 @@ export async function authenticateUser(c: AuthRequestLike): Promise<Actor | null
 
   const cfJwt = c.req.header("cf-access-jwt-assertion");
   if (cfJwt) {
-    const actor = await verifyCfAccessJwt(env, cfJwt);
-    if (actor) return actor;
+    const email = await verifyCfAccessJwt(env, cfJwt, env.CF_ACCESS_AUD);
+    if (email) {
+      const id = `human:${email}`;
+      return { id, name: email.split("@")[0] || email, kind: "human", color: pickColor(id) };
+    }
   }
 
   if (isLocalDev(env, c.req.url)) {
@@ -165,7 +163,19 @@ export async function authenticateUser(c: AuthRequestLike): Promise<Actor | null
   return null;
 }
 
-export function authenticateTokenOnly(c: AuthRequestLike): Actor | null {
+// /mcp accepts either an Access JWT for the MCP application (remote MCP
+// clients that signed in through Access Managed OAuth) or ARTIFACT_TOKEN.
+// The JWT is checked first: behind Access the client's Authorization header
+// carries Access's own OAuth token, not ours.
+export async function authenticateMcp(c: AuthRequestLike): Promise<Actor | null> {
+  const cfJwt = c.req.header("cf-access-jwt-assertion");
+  if (cfJwt) {
+    const email = await verifyCfAccessJwt(c.env, cfJwt, c.env.CF_ACCESS_MCP_AUD);
+    if (email) {
+      const id = `agent:mcp:${email}`;
+      return { id, name: `Agent (${email.split("@")[0] || email})`, kind: "agent", color: pickColor(id) };
+    }
+  }
   if (!isTokenValid(c.env, c.req.header("authorization"))) return null;
   return parseActorHeader(c.req.header("x-artifact-actor"), "agent:mcp", "Agent");
 }
