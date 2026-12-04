@@ -1,0 +1,30 @@
+{
+  "name": "artifact-server-monorepo",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "server",
+    "web"
+  ],
+  "trustedDependencies": [
+    "esbuild",
+    "workerd"
+  ],
+  "scripts": {
+    "build": "bun --filter @artifact/core build && bun --filter artifact-server-web build",
+    "dev": "bunx wrangler dev --persist-to .wrangler/state --port 8787",
+    "dev:worker": "bunx wrangler dev --persist-to .wrangler/state --port 8787",
+    "dev:web": "bun --filter artifact-server-web dev",
+    "db:migrate": "bunx wrangler d1 migrations apply artifact-server --local --persist-to .wrangler/state -y",
+    "db:seed": "bun scripts/seed.ts",
+    "db:reset": "rm -rf .wrangler/state && bun run db:migrate",
+    "cli:build": "cd cli && go build -o bin/artifact .",
+    "test": "bun --filter @artifact/core test && bun --filter artifact-server-worker test"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4",
+    "wrangler": "^4.46.0"
+  }
+}

@@ -1,0 +1,273 @@
+import http from "node:http";
+import { describe, expect, it } from "vitest";
+
+const BASE = (process.env.ARTIFACT_URL || "http://localhost:8787").replace(/\/$/, "");
+const CONTENT = BASE;
+const TOKEN = process.env.ARTIFACT_TOKEN || "dev-token";
+
+async function req(path: string, init: RequestInit = {}) {
+  return fetch(`${BASE}${path}`, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${TOKEN}`,
+      "Content-Type": "application/json",
+      ...(init.headers as Record<string, string> | undefined),
+    },
+  });
+}
+
+async function mcp(name: string, args: Record<string, unknown>, actor = "agent:claude|Claude") {
+  const res = await fetch(`${BASE}/mcp`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${TOKEN}`,
+      "X-Artifact-Actor": actor,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name, arguments: args },
+    }),
+  });
+  expect(res.status).toBe(200);
+  const rpc = (await res.json()) as {
+    result: { isError: boolean; content: { text: string }[] };
+  };
+  return {
+    isError: rpc.result.isError,
+    payload: rpc.result.isError
+      ? rpc.result.content[0].text
+      : JSON.parse(rpc.result.content[0].text),
+  };
+}
+
+describe("Artifact Server v2 E2E (Workers + DocRoom DO + D1 + R2)", () => {
+  it("enforces auth and serves health", async () => {
+    const h = await fetch(`${BASE}/api/health`);
+    expect(h.status).toBe(200);
+    expect(await h.json()).toEqual({ ok: true });
+
+    const unauthMcp = await fetch(`${BASE}/mcp`, { method: "POST", body: "{}" });
+    expect(unauthMcp.status).toBe(401);
+
+    const wrongAuth = await fetch(`${BASE}/api/artifacts`, {
+      headers: { Authorization: "Bearer wrong-token" },
+    });
+    expect(wrongAuth.status).toBe(401);
+
+    // Verify Host header check using node:http (fetch strips forbidden Host header)
+    const targetUrl = new URL(`${BASE}/api/artifacts`);
+    const remoteHostStatus = await new Promise<number>((resolve, reject) => {
+      const r = http.request(
+        {
+          hostname: targetUrl.hostname,
+          port: targetUrl.port,
+          path: targetUrl.pathname,
+          headers: { Host: "example.com" },
+        },
+        (res) => resolve(res.statusCode ?? 0),
+      );
+      r.on("error", reject);
+      r.end();
+    });
+    expect(remoteHostStatus).toBe(401);
+  });
+
+  it("merges concurrent stale-base edits via OT without 409 and preserves block IDs", async () => {
+    const created = await mcp(
+      "create_doc",
+      {
+        title: "OT Merge Spec",
+        markdown: "# OT Merge Spec\n\nAlpha line.\n\nBeta line.\n",
+      },
+      "human:ken|Ken",
+    );
+    expect(created.isError).toBe(false);
+    const docId = created.payload.artifact_id as string;
+    const blocks = created.payload.blocks as { id: string }[];
+    expect(blocks).toHaveLength(2);
+    const [b1, b2] = blocks;
+
+    // Human edits b1 at base_rev = 0
+    const humanEdit = await mcp(
+      "patch_doc",
+      {
+        artifact_id: docId,
+        base_rev: 0,
+        ops: [
+          {
+            type: "block.text_op",
+            block_id: b1.id,
+            delta: [{ retain: 5 }, { insert: [{ type: "text", text: " 1st" }] }],
+          },
+        ],
+      },
+      "human:ken|Ken",
+    );
+    expect(humanEdit.isError).toBe(false);
+    expect(humanEdit.payload.rev).toBe(1);
+
+    // Agent concurrently edits b2 using STALE base_rev = 0 -> OT merges cleanly!
+    const agentEdit = await mcp(
+      "patch_doc",
+      {
+        artifact_id: docId,
+        base_rev: 0,
+        ops: [
+          {
+            type: "block.text_op",
+            block_id: b2.id,
+            delta: [{ retain: 4 }, { insert: [{ type: "text", text: " 2nd" }] }],
+          },
+        ],
+      },
+      "agent:claude|Claude",
+    );
+    expect(agentEdit.isError).toBe(false);
+    expect(agentEdit.payload.rev).toBe(2);
+    // Actor switch automatically cut a checkpoint at rev 1!
+    expect(agentEdit.payload.checkpoint_cut?.trigger_reason).toBe("actor_switch");
+
+    const read = await mcp("read_doc", { artifact_id: docId, format: "compact" });
+    expect(read.payload.blocks[0]).toMatchObject({ id: b1.id, md: "Alpha 1st line." });
+    expect(read.payload.blocks[1]).toMatchObject({ id: b2.id, md: "Beta 2nd line." });
+  });
+
+  it("supports WebSocket 50ms sync, comment offset OT tracking, checkpoints, and restore", async () => {
+    const created = await mcp("create_doc", {
+      title: "WS & Comments",
+      markdown: "# WS & Comments\n\nHello world target text.\n",
+    });
+    const docId = created.payload.artifact_id as string;
+    const blockId = created.payload.blocks[0].id as string;
+
+    // Add comment anchored on "target" (offset 12..18)
+    const cmtRes = await req(`/api/docs/${docId}/comments`, {
+      method: "POST",
+      body: JSON.stringify({
+        anchor: { block_id: blockId, quote: "target", start_offset: 12, end_offset: 18 },
+        body: "Check this word",
+      }),
+    });
+    expect(cmtRes.status).toBe(200);
+
+    // Connect WebSocket and send an op inserting 4 chars before offset 12
+    const wsUrl = BASE.replace("http://", "ws://") + `/api/docs/${docId}/ws`;
+    const ws = new WebSocket(wsUrl);
+
+    const acked = await new Promise<number>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("WS timeout")), 5000);
+      ws.addEventListener("message", (ev) => {
+        const msg = JSON.parse(String(ev.data)) as { type: string; rev?: number };
+        if (msg.type === "init") {
+          ws.send(
+            JSON.stringify({
+              type: "ops",
+              op_id: "op_ws_1",
+              base_rev: msg.rev,
+              ops: [
+                {
+                  type: "block.text_op",
+                  block_id: blockId,
+                  delta: [{ retain: 6 }, { insert: [{ type: "text", text: "new " }] }],
+                },
+              ],
+            }),
+          );
+        } else if (msg.type === "ack") {
+          clearTimeout(timer);
+          resolve(msg.rev!);
+        }
+      });
+      ws.addEventListener("error", () => {
+        clearTimeout(timer);
+        reject(new Error("WS error"));
+      });
+    });
+    expect(acked).toBe(1);
+    ws.close();
+
+    // Verify comment anchor shifted by +4 (16..22)
+    const comments = (await (await req(`/api/docs/${docId}/comments`)).json()) as {
+      anchor: { start_offset: number; end_offset: number };
+    }[];
+    expect(comments[0].anchor.start_offset).toBe(16);
+    expect(comments[0].anchor.end_offset).toBe(22);
+
+    // Pin checkpoint & restore
+    const cps = (await (await req(`/api/docs/${docId}/checkpoints`)).json()) as { id: string }[];
+    const initCp = cps[cps.length - 1];
+    const rst = await req(`/api/docs/${docId}/restore`, {
+      method: "POST",
+      body: JSON.stringify({ checkpoint_id: initCp.id }),
+    });
+    expect(rst.status).toBe(200);
+    const afterRestore = await mcp("read_doc", { artifact_id: docId, format: "compact" });
+    expect(afterRestore.payload.blocks[0].md).toBe("Hello world target text.");
+  });
+
+  it("enforces Share capability roles (view -> comment -> edit -> revoke)", async () => {
+    const created = await mcp("create_doc", { title: "Share Test", markdown: "# Share Test\n\nBody\n" });
+    const docId = created.payload.artifact_id as string;
+    const blockId = created.payload.blocks[0].id as string;
+
+    // Enable link as view
+    const shareView = await mcp("set_share", { artifact_id: docId, mode: "link", role: "view" });
+    const token = shareView.payload.token as string;
+    expect(token).toBeTruthy();
+
+    const getShare = await fetch(`${BASE}/api/share/${token}`);
+    expect(getShare.status).toBe(200);
+
+    // Viewer cannot comment or edit
+    const viewComment = await fetch(`${BASE}/api/share/${token}/comments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ anchor: { block_id: blockId }, body: "nope" }),
+    });
+    expect(viewComment.status).toBe(403);
+
+    // Upgrade to comment role
+    await mcp("set_share", { artifact_id: docId, mode: "link", role: "comment" });
+    const cmtOk = await fetch(`${BASE}/api/share/${token}/comments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ anchor: { block_id: blockId }, body: "Guest note", author_name: "Alice" }),
+    });
+    expect(cmtOk.status).toBe(200);
+
+    const editDenied = await fetch(`${BASE}/api/share/${token}/ops`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ base_rev: 0, ops: [{ type: "doc.rename", title: "Hacked" }] }),
+    });
+    expect(editDenied.status).toBe(403);
+
+    // Revoke link -> 404
+    await mcp("set_share", { artifact_id: docId, mode: "private" });
+    expect((await fetch(`${BASE}/api/share/${token}`)).status).toBe(404);
+  });
+
+  it("serves kind='design' artboards on sandboxed CONTENT_ORIGIN", async () => {
+    const design = await mcp("publish_design", {
+      title: "Poster",
+      files: [
+        {
+          path: "canvas.json",
+          text: JSON.stringify({ v: 3, title: "Poster", boards: { "Main.dc.html": { x: 0, y: 0, w: 600, h: 400 } }, order: ["Main.dc.html"] }),
+        },
+        { path: "Main.dc.html", text: "<!doctype html><html><body>Hello Design</body></html>" },
+      ],
+    });
+    expect(design.isError).toBe(false);
+    const contentUrl = design.payload.content_url as string;
+    expect(contentUrl.startsWith(CONTENT)).toBe(true);
+
+    const r = await fetch(contentUrl + "Main.dc.html");
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-security-policy")).toMatch(/^sandbox/);
+    expect(await r.text()).toContain("Hello Design");
+  });
+});

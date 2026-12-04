@@ -1,156 +1,537 @@
-import { type MouseEvent, useEffect, useMemo, useState } from "react";
-import { api, type Checkpoint, type ReadResult } from "./api";
-import { renderDoc } from "./markdown";
-import { onLinkClick } from "./router";
+import {
+  type Actor,
+  type Block,
+  type CheckpointMeta,
+  type CommentAnchor,
+  type CommentThread,
+  type ShareConfig,
+  type ShareRole,
+  inlinePlainText,
+  orderedBlocks,
+} from "@artifact/core";
+import { ArrowLeft, History, MessageSquare, Users } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type BacklinkItem, type DesignReadResult, type DocReadResult, api } from "./api";
+import { BlockEditor } from "./components/BlockEditor";
+import { CommentsSidebar } from "./components/CommentsSidebar";
+import { HistoryDrawer } from "./components/HistoryDrawer";
+import { ShareModal } from "./components/ShareModal";
+import { navigate, onLinkClick } from "./router";
+import { DocSyncClient, type PeerPresence } from "./sync-client";
 
-const COPIED_MS = 1200;
-// A section counts as current once its heading passes this line.
-const SPY_OFFSET = 120;
+interface DocPageProps {
+  id?: string;
+  checkpoint?: string;
+  shareToken?: string;
+}
 
-const formatDate = (iso: string) =>
-  new Date(iso).toLocaleDateString("ja-JP", { year: "numeric", month: "long", day: "numeric" });
+export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
+  const isShare = Boolean(shareToken);
+  const [me, setMe] = useState<Actor>({ id: "human:local", name: "Kenichiro", kind: "human" });
+  const [guestName, setGuestName] = useState<string>(
+    () => localStorage.getItem("artifact_guest_name") || "Guest",
+  );
 
-/** One artifact, read-only: its current version (followed live as agents
- * publish) or one checkpoint (fixed). */
-export function DocPage({ id, checkpoint }: { id: string; checkpoint?: number }) {
-  const [doc, setDoc] = useState<ReadResult | null>(null);
-  const [checkpoints, setCheckpoints] = useState<Checkpoint[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  const [kind, setKind] = useState<"doc" | "design">("doc");
+  const [artifactId, setArtifactId] = useState(id ?? "");
+  const [designData, setDesignData] = useState<DesignReadResult | null>(null);
 
+  const [title, setTitle] = useState("");
+  const [rev, setRev] = useState(0);
+  const [role, setRole] = useState<"owner" | ShareRole>("owner");
+  const [share, setShare] = useState<ShareConfig>({ mode: "private", role: "view", token: null });
+  const [blocks, setBlocks] = useState<Block[]>([]);
+  const [docKey, setDocKey] = useState("");
+  const [externalSignal, setExternalSignal] = useState<{ seq: number; blocks: Block[] }>({
+    seq: 0,
+    blocks: [],
+  });
+  const [comments, setComments] = useState<CommentThread[]>([]);
+  const [checkpoints, setCheckpoints] = useState<CheckpointMeta[]>([]);
+  const [backlinks, setBacklinks] = useState<BacklinkItem[]>([]);
+  const [peers, setPeers] = useState<PeerPresence[]>([]);
+
+  const [drawer, setDrawer] = useState<"comments" | "history" | null>(null);
+  const [pendingAnchor, setPendingAnchor] = useState<CommentAnchor | null>(null);
+  const [highlightedBlockId, setHighlightedBlockId] = useState<string | null>(null);
+
+  const syncRef = useRef<DocSyncClient | null>(null);
+
+  const isViewingCheckpoint = Boolean(checkpoint);
+  const canEdit = kind === "doc" && !isViewingCheckpoint && (role === "owner" || role === "edit");
+  const canComment = kind === "doc" && !isViewingCheckpoint && (role === "owner" || role === "edit" || role === "comment");
+  const canResolve = role === "owner" || role === "edit";
+
+  // Initial load (REST for checkpoint / design / metadata, plus WS for live doc)
   useEffect(() => {
     let alive = true;
-    let shown: string | undefined;
-    const load = async () => {
-      const [d, c] = await Promise.all([api.read(id, checkpoint), api.checkpoints(id)]);
+    setLoading(true);
+    setError(undefined);
+    syncRef.current?.disconnect();
+    syncRef.current = null;
+
+    const boot = async () => {
+      if (!isShare) {
+        api.me().then((a) => alive && setMe(a)).catch(() => {});
+      }
+      const data = shareToken
+        ? await api.readShare(shareToken)
+        : await api.read(id!, checkpoint);
       if (!alive) return;
-      setCheckpoints(c);
-      if (d.version !== shown) {
-        shown = d.version;
-        setDoc(d);
+
+      setArtifactId(data.artifact_id);
+      if (data.kind === "design") {
+        setKind("design");
+        setDesignData(data);
+        setTitle(data.title);
+        setRole(data.role ?? "owner");
+        if (data.share) setShare(data.share);
+        setLoading(false);
+        return;
+      }
+
+      const doc = data as DocReadResult;
+      setKind("doc");
+      setDesignData(null);
+      setTitle(doc.title);
+      setRev(doc.rev);
+      setRole(doc.role);
+      if (doc.share) setShare(doc.share);
+      setBlocks(doc.blocks);
+      setComments(doc.comments);
+      setCheckpoints(doc.checkpoints);
+      setBacklinks(doc.backlinks ?? []);
+      setDocKey(`${doc.artifact_id}:${checkpoint ?? "live"}`);
+      setLoading(false);
+
+      if (!checkpoint) {
+        const wsPath = shareToken
+          ? `/api/share/${encodeURIComponent(shareToken)}/ws?name=${encodeURIComponent(guestName)}`
+          : `/api/docs/${encodeURIComponent(doc.artifact_id)}/ws`;
+
+        const client = new DocSyncClient(wsPath, {
+          onInit: (init) => {
+            if (!alive) return;
+            setTitle(init.title);
+            setRev(init.rev);
+            setBlocks(init.blocks);
+            setExternalSignal((s) => ({ seq: s.seq + 1, blocks: init.blocks }));
+            setComments(init.comments);
+            setCheckpoints(init.checkpoints);
+            setPeers(init.peers);
+            setRole(init.role);
+            setShare(init.share);
+          },
+          onRemoteState: (state, nextRev) => {
+            if (!alive) return;
+            const ord = orderedBlocks(Object.values(state.blocks));
+            setTitle(state.title);
+            setRev(nextRev);
+            setBlocks(ord);
+            setExternalSignal((s) => ({ seq: s.seq + 1, blocks: ord }));
+          },
+          onPresence: (p) => alive && setPeers(p),
+          onStatus: () => {},
+          onCommentsEvent: (ev) => {
+            if (!alive) return;
+            if (ev.type === "comment_added") {
+              setComments((prev) =>
+                prev.some((c) => c.id === ev.comment.id) ? prev : [...prev, ev.comment],
+              );
+            } else if (ev.type === "comment_replied") {
+              setComments((prev) =>
+                prev.map((c) =>
+                  c.id === ev.comment_id && !c.replies.some((r) => r.id === ev.reply.id)
+                    ? { ...c, replies: [...c.replies, ev.reply] }
+                    : c,
+                ),
+              );
+            } else if (ev.type === "comment_resolved") {
+              setComments((prev) =>
+                prev.map((c) => (c.id === ev.comment_id ? { ...c, status: ev.status } : c)),
+              );
+            }
+          },
+          onCheckpointCreated: (cp) => {
+            if (!alive) return;
+            setCheckpoints((prev) => (prev.some((x) => x.id === cp.id) ? prev : [cp, ...prev]));
+          },
+          onRoleChanged: (nextRole) => alive && setRole(nextRole),
+          onRevoked: () => alive && setError("This share link has been revoked."),
+        });
+        syncRef.current = client;
+        client.connect();
       }
     };
-    setDoc(null);
-    setError(undefined);
-    load().catch((e: Error) => setError(e.message));
-    // A checkpoint never changes; the current version moves as agents publish.
-    const poll = checkpoint === undefined
-      ? window.setInterval(() => void (document.hidden || load().catch(() => {})), 3000)
-      : undefined;
+
+    boot().catch((e: Error) => {
+      if (alive) {
+        setError(e.message);
+        setLoading(false);
+      }
+    });
+
     return () => {
       alive = false;
-      clearInterval(poll);
+      syncRef.current?.disconnect();
     };
-  }, [id, checkpoint]);
+  }, [id, checkpoint, shareToken]);
 
   useEffect(() => {
-    if (doc) document.title = doc.title;
-  }, [doc?.title]);
+    if (title) document.title = title;
+  }, [title]);
 
-  const rendered = useMemo(
-    () => (doc?.kind === "doc" ? renderDoc(doc.file.text ?? "", doc.title, doc.content_url) : null),
-    [doc],
+  const headings = useMemo(
+    () =>
+      blocks
+        .filter((b) => b.type === "heading")
+        .map((b) => ({ id: b.id, text: inlinePlainText(b.content), level: Number(b.props.level ?? 2) }))
+        .filter((h) => h.text.trim().length > 0),
+    [blocks],
   );
-  const active = useActiveSection(rendered?.headings.map((h) => h.id) ?? []);
 
-  if (error) return <p className="notice">読み込めませんでした: {error}</p>;
-  if (!doc) return null;
+  const focusBlock = useCallback((blockId: string) => {
+    setHighlightedBlockId(blockId);
+    const el = document.querySelector<HTMLElement>(`[data-id="${CSS.escape(blockId)}"]`);
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    window.setTimeout(() => setHighlightedBlockId((cur) => (cur === blockId ? null : cur)), 2500);
+  }, []);
 
-  const message = checkpoints.find((c) => c.checkpoint === doc.checkpoint)?.message;
+  if (error) {
+    return (
+      <div className="mx-auto max-w-lg px-6 py-24 text-center">
+        <p className="text-sm text-red-700">{error}</p>
+        {!isShare && (
+          <a href="/" onClick={onLinkClick} className="mt-4 inline-block text-xs text-neutral-500 underline">
+            Back to list
+          </a>
+        )}
+      </div>
+    );
+  }
+  if (loading) {
+    return <div className="py-24 text-center text-xs text-neutral-400">Loading...</div>;
+  }
+
+  const openCommentCount = comments.filter((c) => c.status === "open").length;
 
   return (
-    <div className="page">
-      <aside className="aside">
-        <a href="/" onClick={onLinkClick} className="index">
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true">
-            <path d="M4.5 3 1.5 6l3 3M1.5 6h6.25a2.75 2.75 0 0 0 0-5.5H7" />
-          </svg>
-          一覧
-        </a>
-        {rendered && rendered.headings.length > 0 && (
-          <nav className="aside-group" aria-label="目次">
-            {rendered.headings.map((h) => (
-              <a key={h.id} href={`#${h.id}`} aria-current={h.id === active ? "location" : undefined}>{h.text}</a>
-            ))}
-          </nav>
-        )}
-        <nav className="aside-group" aria-label="履歴">
-          <span className="aside-label">履歴</span>
-          <a href={`/a/${id}`} onClick={onLinkClick} aria-current={checkpoint === undefined ? "page" : undefined}>最新</a>
-          {checkpoints.map((c) => (
-            <a key={c.checkpoint} href={`/a/${id}/v/${c.checkpoint}`} onClick={onLinkClick}
-              aria-current={c.checkpoint === checkpoint ? "page" : undefined} title={c.message}>
-              #{c.checkpoint} {c.message}
+    <div className="flex h-screen flex-col bg-[var(--bg)]">
+      {/* Top collaboration bar */}
+      <header className="topbar no-print flex h-12 shrink-0 items-center justify-between border-b border-black/8 bg-white/80 px-4 backdrop-blur">
+        <div className="flex items-center gap-3 min-w-0">
+          {!isShare && (
+            <a
+              href="/"
+              onClick={onLinkClick}
+              aria-label="Back to list"
+              title="Back to list"
+              className="inline-flex items-center justify-center rounded-md p-1.5 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900"
+            >
+              <ArrowLeft className="size-4" />
             </a>
-          ))}
-        </nav>
-      </aside>
+          )}
+          <span className="truncate text-xs font-medium text-neutral-700">{title || "Untitled"}</span>
+          {isViewingCheckpoint && (
+            <span className="inline-flex items-center gap-2 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-medium text-amber-800">
+              History preview
+              <button
+                type="button"
+                onClick={() => navigate(`/a/${artifactId}`)}
+                className="underline cursor-pointer"
+              >
+                Back to latest
+              </button>
+            </span>
+          )}
+        </div>
 
-      <main className="column">
-        <header className="head">
-          <h1>{doc.title}</h1>
-          <p className="meta">
-            <time dateTime={doc.created_at}>{formatDate(doc.created_at)}</time>
-            <span> · {doc.checkpoint === null ? "下書き" : `#${doc.checkpoint}${message ? ` ${message}` : ""}`}</span>
-            {checkpoint !== undefined && (
-              <> · <a href={`/a/${id}`} onClick={onLinkClick}>最新を見る</a></>
-            )}
-          </p>
-        </header>
-        {rendered ? (
-          <article className="prose" onClick={copyCode} dangerouslySetInnerHTML={{ __html: rendered.html }} />
-        ) : (
-          <article className="prose">
-            <p>Design のキャンバス表示はまだありません。ファイルは直接開けます。</p>
-            <ul>
-              {doc.files.map((f) => (
-                <li key={f.path}>
-                  <a href={doc.content_url + f.path} target="_blank" rel="noreferrer">{f.path}</a>
-                </li>
+        <div className="flex items-center gap-2">
+          {/* Active peers */}
+          {peers.length > 0 && (
+            <div className="hidden sm:flex items-center gap-1 mr-1">
+              <Users className="size-3.5 text-neutral-400 mr-0.5" />
+              {peers.map((p) => (
+                <span
+                  key={p.clientId}
+                  title={p.actor.name}
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-white"
+                  style={{ background: p.actor.color ?? "#2563eb" }}
+                >
+                  {p.actor.name}
+                </span>
               ))}
-            </ul>
-          </article>
+            </div>
+          )}
+
+          {isShare && (role === "comment" || role === "edit") && (
+            <input
+              type="text"
+              value={guestName}
+              onChange={(e) => {
+                setGuestName(e.target.value);
+                localStorage.setItem("artifact_guest_name", e.target.value);
+              }}
+              aria-label="Display name"
+              placeholder="Display name"
+              className="w-24 rounded-md border border-black/10 px-2 py-1 text-xs text-neutral-700 outline-none"
+            />
+          )}
+
+          {kind === "doc" && (
+            <button
+              type="button"
+              onClick={() => setDrawer((d) => (d === "comments" ? null : "comments"))}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                drawer === "comments"
+                  ? "border-neutral-900 bg-neutral-900 text-white"
+                  : "border-black/10 bg-white text-neutral-800 hover:bg-neutral-50"
+              }`}
+            >
+              <MessageSquare className="size-3.5" />
+              {openCommentCount > 0 && <span>{openCommentCount}</span>}
+            </button>
+          )}
+
+          {kind === "doc" && !isShare && (
+            <button
+              type="button"
+              aria-label="Version history"
+              title="Version history"
+              onClick={() => setDrawer((d) => (d === "history" ? null : "history"))}
+              className={`inline-flex items-center justify-center rounded-lg border p-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                drawer === "history"
+                  ? "border-neutral-900 bg-neutral-900 text-white"
+                  : "border-black/10 bg-white text-neutral-800 hover:bg-neutral-50"
+              }`}
+            >
+              <History className="size-3.5" />
+            </button>
+          )}
+
+          {!isShare && (
+            <ShareModal
+              artifactId={artifactId}
+              title={title}
+              blocks={kind === "doc" ? blocks : undefined}
+              share={share}
+              ownerName={me.name}
+              onShareChange={setShare}
+            />
+          )}
+        </div>
+      </header>
+
+      {/* Main body + optional right drawer */}
+      <div className="flex flex-1 overflow-hidden">
+        <div className="flex-1 overflow-y-auto">
+          {kind === "doc" ? (
+            <div className="mx-auto flex max-w-6xl gap-10 px-12 sm:px-14 py-12">
+              {/* Left Outline & Backlinks */}
+              <aside className="no-print hidden lg:block w-48 shrink-0 sticky top-12 self-start space-y-6">
+                {headings.length > 0 && (
+                  <nav className="space-y-1.5" aria-label="Contents">
+                    <div className="text-[11px] font-medium text-neutral-400">Contents</div>
+                    {headings.map((h) => (
+                      <button
+                        key={h.id}
+                        type="button"
+                        onClick={() => focusBlock(h.id)}
+                        style={{ paddingLeft: `${Math.max(0, h.level - 1) * 10}px` }}
+                        className="block w-full truncate text-left text-xs text-neutral-500 hover:text-neutral-900 cursor-pointer"
+                      >
+                        {h.text}
+                      </button>
+                    ))}
+                  </nav>
+                )}
+
+                {backlinks.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-medium text-neutral-400">Backlinks ({backlinks.length})</div>
+                    {backlinks.map((bl) => (
+                      <a
+                        key={bl.artifact_id}
+                        href={`/a/${bl.artifact_id}`}
+                        onClick={onLinkClick}
+                        className="block truncate text-xs text-neutral-600 underline decoration-black/20 underline-offset-2 hover:text-neutral-900"
+                      >
+                        @{bl.title}
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </aside>
+
+              {/* Center Document Column */}
+              <main className="mx-auto w-full max-w-[720px]">
+                {canEdit ? (
+                  <input
+                    type="text"
+                    value={title}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setTitle(next);
+                      syncRef.current?.pushOps([{ type: "doc.rename", title: next }]);
+                    }}
+                    placeholder="Untitled"
+                    className="mb-6 w-full border-0 bg-transparent text-3xl font-semibold tracking-tight text-neutral-900 outline-none placeholder:text-neutral-300"
+                  />
+                ) : (
+                  <h1 className="mb-6 text-3xl font-semibold tracking-tight text-neutral-900">{title}</h1>
+                )}
+
+                <BlockEditor
+                  docKey={docKey}
+                  initialBlocks={blocks}
+                  editable={canEdit}
+                  canComment={canComment}
+                  peers={peers}
+                  highlightedBlockId={highlightedBlockId}
+                  externalBlocksSignal={externalSignal}
+                  onTreeChange={(tree) => {
+                    syncRef.current?.pushTreeChange(null, tree);
+                    const nextOrd = syncRef.current?.getOrderedOptimisticBlocks();
+                    if (nextOrd) setBlocks(nextOrd);
+                  }}
+                  onCursorBlockChange={(bid) => syncRef.current?.sendPresence(bid)}
+                  onRequestComment={(anchor) => {
+                    setPendingAnchor(anchor);
+                    setDrawer("comments");
+                  }}
+                />
+              </main>
+            </div>
+          ) : (
+            <DesignViewer design={designData!} />
+          )}
+        </div>
+
+        {drawer === "comments" && kind === "doc" && (
+          <CommentsSidebar
+            comments={comments}
+            pendingAnchor={pendingAnchor}
+            canComment={canComment}
+            canResolve={canResolve}
+            onCancelPending={() => setPendingAnchor(null)}
+            onCreateComment={async (anchor, body) => {
+              const created = shareToken
+                ? await api.addShareComment(shareToken, anchor, body, guestName)
+                : await api.addComment(artifactId, anchor, body);
+              setPendingAnchor(null);
+              setComments((prev) => (prev.some((c) => c.id === created.id) ? prev : [...prev, created]));
+            }}
+            onReply={async (cid, body) => {
+              const rep = shareToken
+                ? await api.replyShareComment(shareToken, cid, body, guestName)
+                : await api.replyComment(artifactId, cid, body);
+              setComments((prev) =>
+                prev.map((c) =>
+                  c.id === cid && !c.replies.some((r) => r.id === rep.id)
+                    ? { ...c, replies: [...c.replies, rep] }
+                    : c,
+                ),
+              );
+            }}
+            onResolve={async (cid, status) => {
+              await api.resolveComment(artifactId, cid, status);
+              setComments((prev) => prev.map((c) => (c.id === cid ? { ...c, status } : c)));
+            }}
+            onFocusBlock={focusBlock}
+            onClose={() => setDrawer(null)}
+          />
         )}
-      </main>
+
+        {drawer === "history" && kind === "doc" && !isShare && (
+          <HistoryDrawer
+            checkpoints={checkpoints}
+            activeCheckpointId={checkpoint}
+            onSelectCheckpoint={(cpId) =>
+              navigate(cpId ? `/a/${artifactId}/v/${cpId}` : `/a/${artifactId}`)
+            }
+            onSavePinned={async (message) => {
+              const cp = await api.commitCheckpoint(artifactId, message);
+              setCheckpoints((prev) => (prev.some((c) => c.id === cp.id) ? prev : [cp, ...prev]));
+            }}
+            onRestore={async (cpId) => {
+              await api.restoreCheckpoint(artifactId, cpId);
+              navigate(`/a/${artifactId}`);
+            }}
+            onClose={() => setDrawer(null)}
+          />
+        )}
+      </div>
     </div>
   );
 }
 
-/** The copy button in a code block (rendered as HTML, so handled by delegation). */
-function copyCode(e: MouseEvent<HTMLElement>) {
-  const button = (e.target as Element).closest<HTMLButtonElement>("button[data-copy]");
-  const code = button?.parentElement?.querySelector("code")?.textContent;
-  if (!button || code == null) return;
-  void navigator.clipboard.writeText(code).then(() => {
-    button.dataset.done = "";
-    setTimeout(() => delete button.dataset.done, COPIED_MS);
-  });
-}
+function DesignViewer({ design }: { design: DesignReadResult }) {
+  let canvas: { boards?: Record<string, { x: number; y: number; w: number; h: number }>; order?: string[] } = {};
+  try {
+    if (design.file?.path === "canvas.json" && design.file.text) {
+      canvas = JSON.parse(design.file.text);
+    }
+  } catch {
+    // ignore malformed canvas
+  }
+  const boardNames = canvas.order?.length ? canvas.order : Object.keys(canvas.boards ?? {});
 
-/** The id of the last section heading scrolled past SPY_OFFSET. */
-function useActiveSection(ids: string[]): string | undefined {
-  const [active, setActive] = useState<string>();
-  const key = ids.join(" ");
-  useEffect(() => {
-    let frame = 0;
-    const update = () => {
-      frame = 0;
-      let current: string | undefined;
-      for (const id of ids) {
-        const el = document.getElementById(id);
-        if (el && el.getBoundingClientRect().top <= SPY_OFFSET) current = id;
-      }
-      // On a short page the last headings never reach the line: at the bottom, the last one is current.
-      const atBottom = innerHeight + scrollY >= document.documentElement.scrollHeight - 2;
-      if (atBottom && scrollY > 0) current = ids.at(-1);
-      setActive(current);
-    };
-    const onScroll = () => void (frame ||= requestAnimationFrame(update));
-    update();
-    addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      removeEventListener("scroll", onScroll);
-      cancelAnimationFrame(frame);
-    };
-  }, [key]);
-  return active;
+  return (
+    <div className="mx-auto max-w-6xl px-6 py-10 space-y-6">
+      <div>
+        <span className="rounded-full bg-neutral-100 px-2.5 py-0.5 text-[11px] font-medium text-neutral-600">
+          Design Canvas (Sandboxed Origin)
+        </span>
+        <h1 className="mt-2 text-2xl font-semibold text-neutral-900">{design.title}</h1>
+      </div>
+
+      {boardNames.length > 0 ? (
+        <div className="grid gap-8">
+          {boardNames.map((name) => {
+            const box = canvas.boards?.[name];
+            return (
+              <div key={name} className="rounded-2xl border border-black/10 bg-white p-4 shadow-sm">
+                <div className="mb-2 flex items-center justify-between text-xs text-neutral-500">
+                  <span className="font-mono">{name}</span>
+                  <a
+                    href={design.content_url + name}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline hover:text-neutral-900"
+                  >
+                    Open in sandbox ↗
+                  </a>
+                </div>
+                <div className="overflow-auto rounded-lg border border-black/8 bg-neutral-50">
+                  <iframe
+                    src={design.content_url + name}
+                    title={name}
+                    sandbox="allow-scripts allow-forms allow-popups"
+                    style={{
+                      width: box?.w ? `${Math.min(box.w, 1100)}px` : "100%",
+                      height: box?.h ? `${Math.min(box.h, 760)}px` : "520px",
+                      border: 0,
+                      display: "block",
+                    }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <ul className="list-disc pl-5 text-sm">
+          {design.files.map((f) => (
+            <li key={f.path}>
+              <a href={design.content_url + f.path} target="_blank" rel="noreferrer" className="underline">
+                {f.path}
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
 }

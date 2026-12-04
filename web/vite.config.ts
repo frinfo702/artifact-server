@@ -1,7 +1,13 @@
+import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 export default defineConfig({
-  plugins: [react()],
-  server: { proxy: { "/api": "http://localhost:8787", "/mcp": "http://localhost:8787" } },
+  plugins: [tailwindcss(), react()],
+  server: {
+    proxy: {
+      "/api": { target: "http://localhost:8787", ws: true },
+      "/mcp": "http://localhost:8787",
+    },
+  },
 });

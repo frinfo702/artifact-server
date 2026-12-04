@@ -1,0 +1,268 @@
+import {
+  type Actor,
+  type Block,
+  type CheckpointMeta,
+  type CommentReply,
+  type CommentThread,
+  type DocState,
+  type Op,
+  type ShareConfig,
+  type ShareRole,
+  type TreeInputNode,
+  applyBatch,
+  diffTreeToOps,
+  newId,
+  orderedBlocks,
+  transformBatch,
+} from "@artifact/core";
+
+export interface PeerPresence {
+  clientId: string;
+  actor: Actor;
+  blockId: string | null;
+}
+
+export type SyncStatus = "connecting" | "synced" | "syncing" | "offline";
+
+export interface SyncCallbacks {
+  onInit: (data: {
+    rev: number;
+    title: string;
+    blocks: Block[];
+    comments: CommentThread[];
+    checkpoints: CheckpointMeta[];
+    peers: PeerPresence[];
+    role: "owner" | ShareRole;
+    share: ShareConfig;
+  }) => void;
+  onRemoteState: (state: DocState, rev: number) => void;
+  onPresence: (peers: PeerPresence[]) => void;
+  onStatus: (status: SyncStatus) => void;
+  onCommentsEvent: (
+    ev:
+      | { type: "comment_added"; comment: CommentThread }
+      | { type: "comment_replied"; comment_id: string; reply: CommentReply }
+      | { type: "comment_resolved"; comment_id: string; status: "open" | "resolved" },
+  ) => void;
+  onCheckpointCreated: (cp: CheckpointMeta) => void;
+  onRoleChanged: (role: "owner" | ShareRole) => void;
+  onRevoked: () => void;
+}
+
+/**
+ * 1-Inflight Jupiter / Google Docs style 50ms micro-batching WebSocket OT client.
+ * Keeps `confirmedState` (identical to server at `confirmedRev`), `inflight`, and `buffer`,
+ * ensuring optimistic UI and exact convergence across concurrent human/agent editors.
+ */
+export class DocSyncClient {
+  private ws: WebSocket | null = null;
+  private confirmedRev = 0;
+  private confirmedState: DocState = { title: "", blocks: {} };
+  private optimisticState: DocState = { title: "", blocks: {} };
+  private inflight: { op_id: string; ops: Op[] } | null = null;
+  private buffer: Op[] = [];
+  private flushTimer: number | undefined;
+  private peers = new Map<string, PeerPresence>();
+  private myClientId = "";
+  private closed = false;
+
+  constructor(
+    private readonly wsUrl: string,
+    private readonly cb: SyncCallbacks,
+  ) {}
+
+  connect() {
+    this.closed = false;
+    this.cb.onStatus("connecting");
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const url = `${proto}//${location.host}${this.wsUrl}`;
+    const ws = new WebSocket(url);
+    this.ws = ws;
+
+    ws.addEventListener("open", () => {
+      // Wait for init payload
+    });
+
+    ws.addEventListener("message", (ev) => {
+      const msg = JSON.parse(String(ev.data)) as Record<string, unknown>;
+      const type = String(msg.type);
+
+      if (type === "init") {
+        this.myClientId = String(msg.clientId);
+        this.confirmedRev = Number(msg.rev);
+        const blocksList = msg.blocks as Block[];
+        const map: Record<string, Block> = {};
+        for (const b of blocksList) map[b.id] = b;
+        this.confirmedState = { title: String(msg.title), blocks: map };
+        this.optimisticState = structuredClone(this.confirmedState);
+        this.inflight = null;
+        this.buffer = [];
+
+        this.peers.clear();
+        for (const p of (msg.peers as { clientId: string; actor: Actor; blockId: string | null }[]) ?? []) {
+          if (p.clientId !== this.myClientId) this.peers.set(p.clientId, p);
+        }
+
+        this.cb.onInit({
+          rev: this.confirmedRev,
+          title: this.confirmedState.title,
+          blocks: blocksList,
+          comments: msg.comments as CommentThread[],
+          checkpoints: msg.checkpoints as CheckpointMeta[],
+          peers: Array.from(this.peers.values()),
+          role: msg.role as "owner" | ShareRole,
+          share: msg.share as ShareConfig,
+        });
+        this.cb.onStatus("synced");
+        return;
+      }
+
+      if (type === "ack") {
+        const transformed = msg.transformed_ops as Op[];
+        this.confirmedState = applyBatch(this.confirmedState, transformed).state;
+        this.confirmedRev = Number(msg.rev);
+        this.inflight = null;
+        this.recomputeOptimistic();
+        if (this.buffer.length > 0) {
+          this.flush();
+        } else {
+          this.cb.onStatus("synced");
+        }
+        return;
+      }
+
+      if (type === "remote_ops") {
+        const remoteOps = msg.ops as Op[];
+        this.confirmedState = applyBatch(this.confirmedState, remoteOps).state;
+        this.confirmedRev = Number(msg.rev);
+
+        if (this.inflight) {
+          this.inflight.ops = transformBatch(this.inflight.ops, remoteOps, "right");
+        }
+        if (this.buffer.length > 0) {
+          this.buffer = transformBatch(this.buffer, remoteOps, "right");
+        }
+        this.recomputeOptimistic();
+        this.cb.onRemoteState(this.optimisticState, this.confirmedRev);
+        return;
+      }
+
+      if (type === "resync") {
+        const blocksList = msg.blocks as Block[];
+        const map: Record<string, Block> = {};
+        for (const b of blocksList) map[b.id] = b;
+        this.confirmedRev = Number(msg.rev);
+        this.confirmedState = { title: String(msg.title), blocks: map };
+        this.inflight = null;
+        this.buffer = [];
+        this.optimisticState = structuredClone(this.confirmedState);
+        this.cb.onRemoteState(this.optimisticState, this.confirmedRev);
+        this.cb.onStatus("synced");
+        return;
+      }
+
+      if (type === "presence") {
+        const cid = String(msg.clientId);
+        if (cid !== this.myClientId) {
+          this.peers.set(cid, {
+            clientId: cid,
+            actor: msg.actor as Actor,
+            blockId: (msg.block_id as string | null) ?? null,
+          });
+          this.cb.onPresence(Array.from(this.peers.values()));
+        }
+        return;
+      }
+
+      if (type === "presence_leave") {
+        this.peers.delete(String(msg.clientId));
+        this.cb.onPresence(Array.from(this.peers.values()));
+        return;
+      }
+
+      if (type === "comment_added" || type === "comment_replied" || type === "comment_resolved") {
+        this.cb.onCommentsEvent(msg as never);
+        return;
+      }
+
+      if (type === "checkpoint_created") {
+        this.cb.onCheckpointCreated(msg.checkpoint as CheckpointMeta);
+        return;
+      }
+
+      if (type === "role_changed") {
+        this.cb.onRoleChanged(msg.role as "owner" | ShareRole);
+      }
+    });
+
+    ws.addEventListener("close", (ev) => {
+      if (ev.code === 4003) {
+        this.closed = true;
+        this.cb.onRevoked();
+        return;
+      }
+      this.cb.onStatus("offline");
+      if (!this.closed) {
+        window.setTimeout(() => this.connect(), 1500);
+      }
+    });
+  }
+
+  disconnect() {
+    this.closed = true;
+    clearTimeout(this.flushTimer);
+    this.ws?.close();
+    this.ws = null;
+  }
+
+  private recomputeOptimistic() {
+    const s1 = this.inflight ? applyBatch(this.confirmedState, this.inflight.ops).state : this.confirmedState;
+    this.optimisticState = applyBatch(s1, this.buffer).state;
+  }
+
+  getOrderedOptimisticBlocks(): Block[] {
+    return orderedBlocks(Object.values(this.optimisticState.blocks));
+  }
+
+  pushTreeChange(nextTitle: string | null, nextTree: TreeInputNode[]) {
+    const ops = diffTreeToOps(this.optimisticState, nextTitle, nextTree);
+    if (ops.length === 0) return;
+    this.buffer.push(...ops);
+    this.optimisticState = applyBatch(this.optimisticState, ops).state;
+    this.cb.onStatus("syncing");
+    clearTimeout(this.flushTimer);
+    this.flushTimer = window.setTimeout(() => this.flush(), 50);
+  }
+
+  pushOps(ops: Op[]) {
+    if (ops.length === 0) return;
+    this.buffer.push(...ops);
+    this.optimisticState = applyBatch(this.optimisticState, ops).state;
+    this.cb.onStatus("syncing");
+    clearTimeout(this.flushTimer);
+    this.flushTimer = window.setTimeout(() => this.flush(), 50);
+  }
+
+  sendPresence(blockId: string | null) {
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ type: "presence", block_id: blockId }));
+    }
+  }
+
+  private flush() {
+    if (this.inflight || this.buffer.length === 0) return;
+    if (this.ws?.readyState !== WebSocket.OPEN) return;
+    const ops = this.buffer;
+    this.buffer = [];
+    const op_id = newId("op");
+    this.inflight = { op_id, ops };
+    this.ws.send(
+      JSON.stringify({
+        type: "ops",
+        op_id,
+        base_rev: this.confirmedRev,
+        ops,
+      }),
+    );
+  }
+}

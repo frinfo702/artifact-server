@@ -1,16 +1,12 @@
-.venv/
-src/vendor/
-python_modules/
-__pycache__/
 node_modules/
+dist/
 web/dist/
+packages/*/dist/
 .wrangler/
 .dev.vars
-.venv-workers/
-dist/
-.pytest_cache/
-pylock.toml
 .direnv/
+cli/bin/
+cli/artifact
 
 # Third-party agent skills: restored from skills-lock.json, not redistributed
 .agents/

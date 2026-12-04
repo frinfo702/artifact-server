@@ -1,16 +1,18 @@
-// Tiny History-API router: real paths (/a/<id>/v/<n>) that the Worker's
-// SPA fallback serves, no library.
+// Tiny History-API router: / , /a/<id> , /a/<id>/v/<checkpoint_id> , /s/<share_token>
 import { useEffect, useState } from "react";
 
 export type Route =
   | { name: "list" }
-  | { name: "artifact"; id: string; checkpoint?: number }
+  | { name: "artifact"; id: string; checkpoint?: string }
+  | { name: "share"; token: string }
   | { name: "missing" };
 
 export function parse(path: string): Route {
   if (path === "/") return { name: "list" };
-  const m = /^\/a\/([A-Za-z0-9_-]+)(?:\/v\/(\d+))?\/?$/.exec(path);
-  if (m) return { name: "artifact", id: m[1], checkpoint: m[2] ? Number(m[2]) : undefined };
+  const art = /^\/a\/([A-Za-z0-9_-]+)(?:\/v\/([A-Za-z0-9_-]+))?\/?$/.exec(path);
+  if (art) return { name: "artifact", id: art[1], checkpoint: art[2] || undefined };
+  const share = /^\/s\/([A-Za-z0-9_-]+)\/?$/.exec(path);
+  if (share) return { name: "share", token: share[1] };
   return { name: "missing" };
 }
 
@@ -30,8 +32,6 @@ export function useRoute(): Route {
   return parse(path);
 }
 
-// Plain left-clicks on <a href> go through navigate(); modified clicks keep
-// browser behaviour (new tab etc.).
 export function onLinkClick(e: React.MouseEvent<HTMLAnchorElement>) {
   if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();

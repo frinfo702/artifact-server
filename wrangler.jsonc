@@ -1,8 +1,8 @@
 {
   "name": "artifact-server",
-  "main": "src/entry.py",
+  "main": "server/src/index.ts",
   "compatibility_date": "2026-11-01",
-  "compatibility_flags": ["python_workers"],
+  "compatibility_flags": ["nodejs_compat"],
   // The Worker runs first so it can route by host name: app vs. usercontent.
   "assets": {
     "directory": "./web/dist",
@@ -10,6 +10,20 @@
     "run_worker_first": true,
     "not_found_handling": "single-page-application"
   },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "DOC_ROOMS",
+        "class_name": "DocRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["DocRoom"]
+    }
+  ],
   "d1_databases": [
     {
       "binding": "DB",
@@ -19,10 +33,15 @@
       "migrations_dir": "migrations"
     }
   ],
-  "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "artifact-server-blobs" }],
+  "r2_buckets": [
+    {
+      "binding": "BLOBS",
+      "bucket_name": "artifact-server-blobs"
+    }
+  ],
   "vars": {
     "APP_ORIGIN": "http://localhost:8787",
-    "CONTENT_ORIGIN": "http://usercontent.localhost:8787"
+    "CONTENT_ORIGIN": "http://localhost:8787"
   }
   // Production: set APP_ORIGIN/CONTENT_ORIGIN to your domain and add
   // "routes": [{ "pattern": "app.example.com", "custom_domain": true },

@@ -1,0 +1,564 @@
+import "@blocknote/core/fonts/inter.css";
+import "@blocknote/shadcn/style.css";
+
+import {
+  BlockNoteSchema,
+  defaultBlockSpecs,
+  defaultInlineContentSpecs,
+  defaultStyleSpecs,
+} from "@blocknote/core";
+import { filterSuggestionItems, SideMenuExtension, SuggestionMenu } from "@blocknote/core/extensions";
+import {
+  BasicTextStyleButton,
+  BlockTypeSelect,
+  ColorStyleButton,
+  CreateLinkButton,
+  DragHandleMenu,
+  ExtendButton,
+  type ExtendButtonProps,
+  FormattingToolbar,
+  FormattingToolbarController,
+  SideMenu,
+  SideMenuController,
+  SuggestionMenuController,
+  TableCellButton,
+  type TableCellButtonProps,
+  TableHandle,
+  type TableHandleProps,
+  TableHandlesController,
+  useBlockNoteEditor,
+  useComponentsContext,
+  useCreateBlockNote,
+  useExtension,
+  useExtensionState,
+} from "@blocknote/react";
+import { BlockNoteView } from "@blocknote/shadcn";
+import {
+  type Block as CoreBlock,
+  type BlockContent,
+  type CommentAnchor,
+  type InlineNode,
+  type TableContent,
+  type TreeInputNode,
+  blocksToTree,
+  type BlockTreeNode,
+  isTableContent,
+} from "@artifact/core";
+import { ChevronDown, Eraser, GripVertical, MessageSquarePlus, Plus } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../api";
+import type { PeerPresence } from "../sync-client";
+import { ArtifactMention } from "./MentionInline";
+
+const schema = BlockNoteSchema.create({
+  blockSpecs: defaultBlockSpecs,
+  inlineContentSpecs: {
+    ...defaultInlineContentSpecs,
+    artifactMention: ArtifactMention,
+  },
+  styleSpecs: defaultStyleSpecs,
+});
+
+function coreInlineToBn(nodes: InlineNode[]): any[] {
+  return nodes.map((n) => {
+    if (n.type === "artifactMention") {
+      return {
+        type: "artifactMention",
+        props: { artifactId: n.artifactId, title: n.title ?? n.artifactId },
+      };
+    }
+    if (n.type === "link") {
+      return {
+        type: "link",
+        href: n.href,
+        content: n.content.map((c) => ({ type: "text", text: c.text, styles: c.styles ?? {} })),
+      };
+    }
+    return { type: "text", text: n.text, styles: n.styles ?? {} };
+  });
+}
+
+function bnInlineToCore(nodes: any): InlineNode[] {
+  if (!Array.isArray(nodes)) return [];
+  const out: InlineNode[] = [];
+  for (const n of nodes) {
+    if (n.type === "artifactMention") {
+      out.push({
+        type: "artifactMention",
+        artifactId: String(n.props?.artifactId ?? ""),
+        title: n.props?.title ? String(n.props.title) : undefined,
+      });
+    } else if (n.type === "link") {
+      out.push({
+        type: "link",
+        href: String(n.href ?? ""),
+        content: (Array.isArray(n.content) ? n.content : []).map((c: any) => ({
+          type: "text" as const,
+          text: String(c.text ?? ""),
+          ...(c.styles && Object.keys(c.styles).length ? { styles: c.styles } : {}),
+        })),
+      });
+    } else if (n.type === "text") {
+      out.push({
+        type: "text",
+        text: String(n.text ?? ""),
+        ...(n.styles && Object.keys(n.styles).length ? { styles: n.styles } : {}),
+      });
+    }
+  }
+  return out;
+}
+
+function coreTreeNodeToBn(node: BlockTreeNode): any {
+  const type = node.type === "callout" ? "quote" : node.type;
+  let content: any;
+  if (isTableContent(node.content)) {
+    content = {
+      type: "tableContent",
+      columnWidths: node.content.columnWidths ?? [],
+      headerRows: node.content.headerRows ?? 1,
+      rows: node.content.rows.map((r) => ({
+        cells: r.cells.map((c) => coreInlineToBn(c)),
+      })),
+    };
+  } else if (type === "divider" || type === "image" || type === "file") {
+    content = undefined;
+  } else {
+    content = coreInlineToBn(node.content);
+  }
+  return {
+    id: node.id,
+    type,
+    props: node.props,
+    ...(content !== undefined ? { content } : {}),
+    children: node.children.map(coreTreeNodeToBn),
+  };
+}
+
+export function coreBlocksToBn(blocks: CoreBlock[]): any[] {
+  const tree = blocksToTree(blocks);
+  if (tree.length === 0) {
+    return [{ type: "paragraph", content: [] }];
+  }
+  return tree.map(coreTreeNodeToBn);
+}
+
+export function bnBlocksToTreeInput(bnBlocks: any[]): TreeInputNode[] {
+  return bnBlocks.map((b) => {
+    let content: BlockContent;
+    if (b.content && !Array.isArray(b.content) && b.content.type === "tableContent") {
+      const tc: TableContent = {
+        type: "tableContent",
+        columnWidths: b.content.columnWidths,
+        headerRows: b.content.headerRows,
+        rows: (b.content.rows ?? []).map((r: any) => ({
+          cells: (r.cells ?? []).map((c: any) =>
+            Array.isArray(c) ? bnInlineToCore(c) : bnInlineToCore(c?.content),
+          ),
+        })),
+      };
+      content = tc;
+    } else {
+      content = bnInlineToCore(b.content);
+    }
+    return {
+      id: String(b.id),
+      type: b.type,
+      props: b.props ?? {},
+      content,
+      children: b.children ? bnBlocksToTreeInput(b.children) : [],
+    };
+  });
+}
+
+function ClearFormattingButton() {
+  const editor = useBlockNoteEditor();
+  const Components = useComponentsContext()!;
+  return (
+    <Components.FormattingToolbar.Button
+      label="Clear formatting"
+      mainTooltip="Clear formatting"
+      icon={<Eraser className="size-3.5" strokeWidth={1.6} />}
+      onClick={() => {
+        editor.removeStyles({
+          bold: true,
+          italic: true,
+          underline: true,
+          strike: true,
+          code: true,
+          textColor: "default",
+          backgroundColor: "default",
+        } as any);
+      }}
+    />
+  );
+}
+
+function MinimalAddBlockButton() {
+  const Components = useComponentsContext()!;
+  const editor = useBlockNoteEditor<any, any, any>();
+  const suggestionMenu = useExtension(SuggestionMenu);
+  const block = useExtensionState(SideMenuExtension, {
+    editor,
+    selector: (state) => state?.block,
+  });
+
+  const onClick = useCallback(() => {
+    if (!block) return;
+    const isEmpty = Array.isArray(block.content) && block.content.length === 0;
+    if (isEmpty) {
+      editor.setTextCursorPosition(block);
+      suggestionMenu.openSuggestionMenu("/");
+    } else {
+      const inserted = editor.insertBlocks([{ type: "paragraph" }], block, "after")[0];
+      editor.setTextCursorPosition(inserted);
+      suggestionMenu.openSuggestionMenu("/");
+    }
+  }, [block, editor, suggestionMenu]);
+
+  if (!block) return null;
+
+  return (
+    <Components.SideMenu.Button
+      className="bn-button artifact-side-btn artifact-side-add"
+      label="Add block"
+      onClick={onClick}
+      icon={<Plus className="size-3" strokeWidth={1.6} data-test="dragHandleAdd" />}
+    />
+  );
+}
+
+function MinimalDragHandleButton() {
+  const Components = useComponentsContext()!;
+  const editor = useBlockNoteEditor<any, any, any>();
+  const sideMenu = useExtension(SideMenuExtension);
+  const block = useExtensionState(SideMenuExtension, {
+    editor,
+    selector: (state) => state?.block,
+  });
+
+  if (!block) return null;
+
+  return (
+    <Components.Generic.Menu.Root
+      onOpenChange={(open: boolean) => {
+        if (open) {
+          sideMenu.freezeMenu();
+        } else {
+          sideMenu.unfreezeMenu();
+        }
+      }}
+      position="left"
+    >
+      <Components.Generic.Menu.Trigger>
+        <Components.SideMenu.Button
+          className="bn-button artifact-side-btn artifact-side-drag"
+          label="Drag block"
+          draggable={true}
+          onDragStart={(e) => sideMenu.blockDragStart(e, block)}
+          onDragEnd={sideMenu.blockDragEnd}
+          icon={<GripVertical className="size-3" strokeWidth={1.6} data-test="dragHandle" />}
+        />
+      </Components.Generic.Menu.Trigger>
+      <DragHandleMenu />
+    </Components.Generic.Menu.Root>
+  );
+}
+
+function MinimalSideMenu() {
+  return (
+    <SideMenu>
+      <MinimalAddBlockButton />
+      <MinimalDragHandleButton />
+    </SideMenu>
+  );
+}
+
+function MinimalTableHandle(props: TableHandleProps) {
+  return (
+    <div className={props.orientation === "column" ? "artifact-table-col-handle" : "artifact-table-row-handle"}>
+      <TableHandle {...props}>
+        <GripVertical className="size-2.5" strokeWidth={1.6} data-test="tableHandle" />
+      </TableHandle>
+    </div>
+  );
+}
+
+function MinimalExtendButton(props: ExtendButtonProps) {
+  return (
+    <ExtendButton {...props}>
+      <Plus className="size-3" strokeWidth={1.6} data-test="extendButton" />
+    </ExtendButton>
+  );
+}
+
+function MinimalTableCellButton(props: TableCellButtonProps) {
+  return (
+    <TableCellButton {...props}>
+      <ChevronDown className="size-2.5" strokeWidth={1.75} data-test="tableCellHandle" />
+    </TableCellButton>
+  );
+}
+
+export interface BlockEditorProps {
+  docKey: string;
+  initialBlocks: CoreBlock[];
+  editable: boolean;
+  canComment: boolean;
+  peers: PeerPresence[];
+  highlightedBlockId?: string | null;
+  onTreeChange: (tree: TreeInputNode[]) => void;
+  onCursorBlockChange: (blockId: string | null) => void;
+  onRequestComment: (anchor: CommentAnchor) => void;
+  externalBlocksSignal?: { seq: number; blocks: CoreBlock[] };
+}
+
+export function BlockEditor({
+  docKey,
+  initialBlocks,
+  editable,
+  canComment,
+  peers,
+  highlightedBlockId,
+  onTreeChange,
+  onCursorBlockChange,
+  onRequestComment,
+  externalBlocksSignal,
+}: BlockEditorProps) {
+  const suppressRef = useRef(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [guestBubble, setGuestBubble] = useState<{ top: number; left: number; anchor: CommentAnchor } | null>(
+    null,
+  );
+
+  const initialBn = useMemo(() => coreBlocksToBn(initialBlocks), [docKey]);
+
+  const editor = useCreateBlockNote(
+    {
+      schema,
+      initialContent: initialBn,
+      uploadFile: api.uploadBlob,
+    },
+    [docKey],
+  );
+
+  // Sync external / remote OT state into BlockNote cleanly without triggering local diff emission
+  useEffect(() => {
+    if (!externalBlocksSignal || externalBlocksSignal.seq === 0) return;
+    suppressRef.current = true;
+    try {
+      const nextBn = coreBlocksToBn(externalBlocksSignal.blocks);
+      editor.replaceBlocks(editor.document, nextBn);
+    } finally {
+      suppressRef.current = false;
+    }
+  }, [externalBlocksSignal?.seq]);
+
+  const extractCurrentAnchor = useCallback((): CommentAnchor | null => {
+    try {
+      const pos = editor.getTextCursorPosition();
+      const block = pos.block;
+      const selText = editor.getSelectedText() || "";
+      const fullText = Array.from(
+        Array.isArray(block.content)
+          ? block.content.map((c: any) => (c.type === "text" ? c.text : "")).join("")
+          : "",
+      );
+      const quote = selText.trim();
+      if (quote) {
+        const joined = fullText.join("");
+        const idx = joined.indexOf(quote);
+        if (idx >= 0) {
+          const start_offset = Array.from(joined.slice(0, idx)).length;
+          const end_offset = start_offset + Array.from(quote).length;
+          return { block_id: block.id, quote, start_offset, end_offset };
+        }
+      }
+      return { block_id: block.id, ...(quote ? { quote } : {}) };
+    } catch {
+      return null;
+    }
+  }, [editor]);
+
+  // Read-only / comment-only guest selection bubble
+  useEffect(() => {
+    if (editable || !canComment) {
+      setGuestBubble(null);
+      return;
+    }
+    const onSelectionChange = () => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !sel.toString().trim() || !containerRef.current) {
+        setGuestBubble(null);
+        return;
+      }
+      const range = sel.getRangeAt(0);
+      if (!containerRef.current.contains(range.commonAncestorContainer)) {
+        setGuestBubble(null);
+        return;
+      }
+      const rect = range.getBoundingClientRect();
+      const containerRect = containerRef.current.getBoundingClientRect();
+      const el =
+        (range.startContainer instanceof Element
+          ? range.startContainer
+          : range.startContainer.parentElement
+        )?.closest<HTMLElement>("[data-id]");
+      const blockId = el?.dataset.id;
+      if (!blockId) return;
+      setGuestBubble({
+        top: rect.top - containerRect.top - 36,
+        left: Math.max(0, rect.left - containerRect.left + rect.width / 2 - 52),
+        anchor: { block_id: blockId, quote: sel.toString().trim() },
+      });
+    };
+    document.addEventListener("selectionchange", onSelectionChange);
+    return () => document.removeEventListener("selectionchange", onSelectionChange);
+  }, [editable, canComment]);
+
+  // Highlight active peer & selected-comment blocks using DOM attributes
+  useEffect(() => {
+    const root = containerRef.current;
+    if (!root) return;
+    root.querySelectorAll<HTMLElement>("[data-id]").forEach((el) => {
+      const id = el.dataset.id;
+      el.classList.toggle("block-comment-highlight", id === highlightedBlockId);
+      const activePeer = peers.find((p) => p.blockId === id);
+      if (activePeer) {
+        el.style.boxShadow = `inset 2px 0 0 ${activePeer.actor.color ?? "#2563eb"}`;
+        el.style.paddingLeft = "10px";
+      } else {
+        el.style.boxShadow = "";
+        el.style.paddingLeft = "";
+      }
+    });
+  }, [peers, highlightedBlockId]);
+
+  const CustomToolbar = useCallback(() => {
+    const Components = useComponentsContext()!;
+    return (
+      <FormattingToolbar>
+        {canComment && (
+          <>
+            <Components.FormattingToolbar.Button
+              label="Add comment"
+              mainTooltip="Add comment"
+              icon={<MessageSquarePlus className="size-3.5" strokeWidth={1.6} />}
+              onClick={() => {
+                const anchor = extractCurrentAnchor();
+                if (anchor) onRequestComment(anchor);
+              }}
+            />
+            <span className="artifact-toolbar-sep" aria-hidden="true" />
+          </>
+        )}
+        <BlockTypeSelect key="blockTypeSelect" />
+        <span className="artifact-toolbar-sep" aria-hidden="true" />
+        <BasicTextStyleButton basicTextStyle="bold" key="boldStyleButton" />
+        <BasicTextStyleButton basicTextStyle="italic" key="italicStyleButton" />
+        <BasicTextStyleButton basicTextStyle="underline" key="underlineStyleButton" />
+        <BasicTextStyleButton basicTextStyle="strike" key="strikeStyleButton" />
+        <BasicTextStyleButton basicTextStyle="code" key="codeStyleButton" />
+        <ColorStyleButton key="colorStyleButton" />
+        <ClearFormattingButton key="clearFormatting" />
+        <span className="artifact-toolbar-sep" aria-hidden="true" />
+        <CreateLinkButton key="createLinkButton" />
+      </FormattingToolbar>
+    );
+  }, [canComment, extractCurrentAnchor, onRequestComment]);
+
+  const getMentionItems = useCallback(
+    async (query: string) => {
+      const items = await api.list({ q: query || undefined }).catch(() => []);
+      const mentionables = [
+        {
+          title: "agent (Ask AI assistant)",
+          subtext: "Mention agent in doc or comments",
+          group: "Agents",
+          onItemClick: () => {
+            editor.insertInlineContent([
+              { type: "artifactMention", props: { artifactId: "agent", title: "agent" } },
+              " ",
+            ]);
+          },
+        },
+        ...items.map((it) => ({
+          title: it.title,
+          subtext: `${it.kind === "design" ? "Design" : "Doc"} · ${it.artifact_id}`,
+          group: "Documents & Designs",
+          onItemClick: () => {
+            editor.insertInlineContent([
+              {
+                type: "artifactMention",
+                props: { artifactId: it.artifact_id, title: it.title },
+              },
+              " ",
+            ]);
+          },
+        })),
+      ];
+      return filterSuggestionItems(mentionables, query);
+    },
+    [editor],
+  );
+
+  return (
+    <div ref={containerRef} className="relative min-h-[420px]">
+      {guestBubble && (
+        <button
+          type="button"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            onRequestComment(guestBubble.anchor);
+            setGuestBubble(null);
+          }}
+          style={{ top: guestBubble.top, left: guestBubble.left }}
+          className="no-print absolute z-30 inline-flex h-7 items-center gap-1.5 rounded-lg border border-black/[0.08] bg-[#fdfdfc]/96 px-2.5 text-xs font-medium text-[#111] shadow-[0_4px_16px_-2px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04)] backdrop-blur hover:bg-[#f5f5f3] active:scale-[0.97] transition"
+        >
+          <MessageSquarePlus className="size-3.5" strokeWidth={1.6} />
+          Comment
+        </button>
+      )}
+      <div className="artifact-editor-shell">
+        <BlockNoteView
+          editor={editor}
+          editable={editable}
+          theme="light"
+          formattingToolbar={false}
+          sideMenu={false}
+          tableHandles={false}
+          onChange={() => {
+            if (suppressRef.current || !editable) return;
+            onTreeChange(bnBlocksToTreeInput(editor.document));
+          }}
+          onSelectionChange={() => {
+            try {
+              onCursorBlockChange(editor.getTextCursorPosition().block.id);
+            } catch {
+              onCursorBlockChange(null);
+            }
+          }}
+        >
+          {editable && <SideMenuController sideMenu={MinimalSideMenu} />}
+          {editable && (
+            <TableHandlesController
+              tableHandle={MinimalTableHandle}
+              extendButton={MinimalExtendButton}
+              tableCellHandle={MinimalTableCellButton}
+            />
+          )}
+          <div className="artifact-toolbar-host">
+            <FormattingToolbarController
+              formattingToolbar={() => (
+                <div className="artifact-floating-toolbar-wrap">
+                  <CustomToolbar />
+                </div>
+              )}
+            />
+          </div>
+          <SuggestionMenuController triggerCharacter="@" getItems={getMentionItems} />
+        </BlockNoteView>
+      </div>
+    </div>
+  );
+}

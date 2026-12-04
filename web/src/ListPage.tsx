@@ -1,34 +1,82 @@
+import { Globe, Plus, Search } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, type ListItem } from "./api";
-import { onLinkClick } from "./router";
+import { type ListItem, api } from "./api";
+import { navigate, onLinkClick } from "./router";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
 export function ListPage() {
   const [items, setItems] = useState<ListItem[] | null>(null);
+  const [query, setQuery] = useState("");
+  const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string>();
 
   useEffect(() => {
     document.title = "Artifacts";
-    api.list().then(setItems).catch((e: Error) => setError(e.message));
-  }, []);
+    const timer = window.setTimeout(() => {
+      api
+        .list({ q: query.trim() || undefined })
+        .then(setItems)
+        .catch((e: Error) => setError(e.message));
+    }, query ? 150 : 0);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const handleCreate = async () => {
+    if (creating) return;
+    setCreating(true);
+    try {
+      const created = await api.createDoc("Untitled", "");
+      navigate(`/a/${created.artifact_id}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setCreating(false);
+    }
+  };
 
   const latest = items?.[0]?.updated_at;
 
   return (
-    <main className="column">
-      <header className="head">
-        <h1>Artifacts</h1>
-        <p className="meta">
-          {latest && (
-            <time dateTime={latest}>
-              更新 {new Date(latest).toLocaleDateString("ja-JP", { year: "numeric", month: "long", day: "numeric" })}
-            </time>
-          )}
-        </p>
+    <main className="list-column">
+      <header className="flex items-start justify-between gap-4 pb-4">
+        <div>
+          <h1 className="m-0 text-base font-semibold tracking-tight text-neutral-900">Artifacts</h1>
+          <p className="m-0 mt-1 text-xs text-neutral-400">
+            {latest
+              ? `Updated ${new Date(latest).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })}`
+              : "Block documents & designs"}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          disabled={creating}
+          onClick={handleCreate}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-700 disabled:opacity-50 transition-colors cursor-pointer"
+        >
+          <Plus className="size-3.5" />
+          New
+        </button>
       </header>
-      {error && <p className="prose error">{error}</p>}
-      {items?.length === 0 && <p className="prose muted">まだ何もありません。エージェントに publish してもらいましょう。</p>}
+
+      <div className="relative mb-4">
+        <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-neutral-400" />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search titles and content (FTS5)..."
+          className="w-full rounded-xl border border-black/10 bg-white py-2 pl-9 pr-3 text-xs text-neutral-900 outline-none focus:border-black/25"
+        />
+      </div>
+
+      {error && <p className="text-xs text-red-700">{error}</p>}
+      {items?.length === 0 && (
+        <p className="py-12 text-center text-xs text-neutral-400">
+          {query ? "No matching documents found." : "Nothing here yet. Click New to start."}
+        </p>
+      )}
+
       <ol className="rows">
         {items?.map((a, i) => {
           const date = new Date(a.updated_at);
@@ -41,8 +89,16 @@ export function ListPage() {
                 <span className="name">
                   {a.title}
                   {a.kind === "design" && <span className="tag">Design</span>}
+                  {a.share_mode === "link" && (
+                    <span className="tag inline-flex items-center gap-1">
+                      <Globe className="size-2.5 text-emerald-600" />
+                      {a.share_role}
+                    </span>
+                  )}
                 </span>
-                <time dateTime={a.updated_at}>{pad(date.getMonth() + 1)}/{pad(date.getDate())}</time>
+                <time dateTime={a.updated_at}>
+                  {pad(date.getMonth() + 1)}/{pad(date.getDate())}
+                </time>
               </a>
             </li>
           );

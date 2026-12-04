@@ -1,0 +1,27 @@
+services:
+  dev:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+      - dev_node_modules:/workspace/node_modules
+    ports:
+      - "8787:8787"
+      - "5173:5173"
+    environment:
+      - ARTIFACT_TOKEN=dev-token
+      - LOCAL_DEV=1
+      - ARTIFACT_URL=http://localhost:8787
+    command: >
+      sh -c "
+        bun install &&
+        bun run build &&
+        bun run db:migrate &&
+        (until curl -sf http://127.0.0.1:8787/api/health >/dev/null 2>&1; do sleep 1; done && bun run db:seed) &
+        bunx wrangler dev --ip 0.0.0.0 --port 8787 --persist-to .wrangler/state
+      "
+
+volumes:
+  dev_node_modules:

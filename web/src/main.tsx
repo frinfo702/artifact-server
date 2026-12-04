@@ -8,8 +8,17 @@ import "./styles.css";
 function App() {
   const route = useRoute();
   if (route.name === "list") return <ListPage />;
-  if (route.name === "artifact") return <DocPage key={route.id} id={route.id} checkpoint={route.checkpoint} />;
-  return <p className="notice">ページが見つかりません。<a href="/">一覧へ</a></p>;
+  if (route.name === "artifact") {
+    return <DocPage key={`${route.id}:${route.checkpoint ?? "live"}`} id={route.id} checkpoint={route.checkpoint} />;
+  }
+  if (route.name === "share") {
+    return <DocPage key={`share:${route.token}`} shareToken={route.token} />;
+  }
+  return (
+    <p className="py-24 text-center text-sm text-neutral-500">
+      Page not found. <a href="/" className="underline">Back to list</a>
+    </p>
+  );
 }
 
 createRoot(document.getElementById("root")!).render(
