@@ -8,6 +8,8 @@ import {
   type InlineNode,
   type TableContent,
   type TextStyles,
+  calloutKind,
+  codeLanguage,
   isTableContent,
   newBlockId,
 } from "./schema.js";
@@ -166,7 +168,7 @@ export function blocksToMarkdown(title: string, blocks: Iterable<Block>): string
           lines.push(`> ${text}`, "");
           break;
         case "callout":
-          lines.push(`> ${node.props.icon ?? "💡"} ${text}`, "");
+          lines.push(`> [!${calloutKind(node.props.kind).toUpperCase()}]`, `> ${text}`, "");
           break;
         case "divider":
           lines.push("---", "");
@@ -229,7 +231,7 @@ export function markdownToBlocks(md: string): { title?: string; blocks: Block[] 
         id: newBlockId(),
         parent_id: null,
         type: "codeBlock",
-        props: lang ? { language: lang } : {},
+        props: lang ? { language: codeLanguage(lang) } : {},
         content: [{ type: "text", text: codeLines.join("\n") }],
       });
       continue;
@@ -336,6 +338,25 @@ export function markdownToBlocks(md: string): { title?: string; blocks: Block[] 
         content: inlineMarkdownToNodes(num[1]),
       });
       i++;
+      continue;
+    }
+
+    // GFM alert: "> [!NOTE]" then "> text" lines become one callout
+    const alert = /^>\s?\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i.exec(line);
+    if (alert) {
+      const body: string[] = [];
+      i++;
+      while (i < lines.length && lines[i].startsWith(">")) {
+        body.push(lines[i].replace(/^>\s?/, ""));
+        i++;
+      }
+      draft.push({
+        id: newBlockId(),
+        parent_id: null,
+        type: "callout",
+        props: { kind: alert[1].toLowerCase() },
+        content: inlineMarkdownToNodes(body.map((l) => l.trim()).filter(Boolean).join(" ")),
+      });
       continue;
     }
 

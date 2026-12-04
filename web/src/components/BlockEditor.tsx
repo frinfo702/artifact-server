@@ -43,15 +43,18 @@ import {
   blocksToTree,
   type BlockTreeNode,
   isTableContent,
+  normalizeBlockProps,
 } from "@artifact/core";
 import { ChevronDown, Eraser, GripVertical, MessageSquarePlus, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import type { PeerPresence } from "../sync-client";
+import { Callout } from "./CalloutBlock";
+import { CodeBlock } from "./CodeBlock";
 import { ArtifactMention } from "./MentionInline";
 
 const schema = BlockNoteSchema.create({
-  blockSpecs: defaultBlockSpecs,
+  blockSpecs: { ...defaultBlockSpecs, callout: Callout(), codeBlock: CodeBlock() },
   inlineContentSpecs: {
     ...defaultInlineContentSpecs,
     artifactMention: ArtifactMention,
@@ -110,7 +113,7 @@ function bnInlineToCore(nodes: any): InlineNode[] {
 }
 
 function coreTreeNodeToBn(node: BlockTreeNode): any {
-  const type = node.type === "callout" ? "quote" : node.type;
+  const type = node.type;
   let content: any;
   if (isTableContent(node.content)) {
     content = {
@@ -129,7 +132,7 @@ function coreTreeNodeToBn(node: BlockTreeNode): any {
   return {
     id: node.id,
     type,
-    props: node.props,
+    props: normalizeBlockProps(node.type, node.props),
     ...(content !== undefined ? { content } : {}),
     children: node.children.map(coreTreeNodeToBn),
   };
@@ -416,22 +419,26 @@ export function BlockEditor({
     return () => document.removeEventListener("selectionchange", onSelectionChange);
   }, [editable, canComment]);
 
-  // Highlight active peer & selected-comment blocks using DOM attributes
-  useEffect(() => {
-    const root = containerRef.current;
-    if (!root) return;
-    root.querySelectorAll<HTMLElement>("[data-id]").forEach((el) => {
-      const id = el.dataset.id;
-      el.classList.toggle("block-comment-highlight", id === highlightedBlockId);
-      const activePeer = peers.find((p) => p.blockId === id);
-      if (activePeer) {
-        el.style.boxShadow = `inset 2px 0 0 ${activePeer.actor.color ?? "#2563eb"}`;
-        el.style.paddingLeft = "10px";
-      } else {
-        el.style.boxShadow = "";
-        el.style.paddingLeft = "";
-      }
-    });
+  // Peer cursors and the selected comment, as a stylesheet keyed by block id. ProseMirror
+  // redraws block DOM while editing, so classes or styles set on it from outside get wiped.
+  const markerCss = useMemo(() => {
+    const outer = (id: string) => `.bn-block-outer[data-id="${CSS.escape(id)}"]`;
+    const rules: string[] = [];
+    for (const p of peers) {
+      if (!p.blockId) continue;
+      const color = /^#[0-9a-f]{3,8}$/i.test(p.actor.color ?? "") ? p.actor.color : "#2563eb";
+      rules.push(`${outer(p.blockId)} { box-shadow: inset 2px 0 0 ${color}; padding-left: 10px; }`);
+    }
+    if (highlightedBlockId) {
+      const o = outer(highlightedBlockId);
+      rules.push(
+        `${o} { position: relative; border-radius: 6px; background: rgba(250, 204, 21, 0.14); }`,
+        // A callout paints its own background, so it gets a yellow ring instead.
+        `${o}:has(> .bn-block > .node-callout) { background: transparent; }`,
+        `${o} > .bn-block:has(> .node-callout) { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--k) 13%, transparent), 0 0 0 3px rgba(250, 204, 21, 0.45); }`,
+      );
+    }
+    return rules.join("\n");
   }, [peers, highlightedBlockId]);
 
   const CustomToolbar = useCallback(() => {
@@ -504,6 +511,7 @@ export function BlockEditor({
 
   return (
     <div ref={containerRef} className="relative min-h-[420px]">
+      <style>{markerCss}</style>
       {guestBubble && (
         <button
           type="button"

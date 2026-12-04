@@ -18,3 +18,6 @@ infra/*.tfstate*
 infra/*.tfvars
 # Rendered by infra/setup.sh from wrangler.jsonc + terraform output
 wrangler.production.jsonc
+
+# Personal agent config (points at a private MCP server)
+opencode.json

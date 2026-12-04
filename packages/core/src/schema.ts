@@ -141,6 +141,42 @@ export interface CheckpointMeta {
   r2_key?: string | null;
 }
 
+/** GFM alert kinds a callout block can show. */
+export const CALLOUT_KINDS = ["note", "tip", "important", "warning", "caution"] as const;
+export type CalloutKind = (typeof CALLOUT_KINDS)[number];
+
+// Names agents and other Markdown dialects use for the same five kinds.
+const CALLOUT_KIND_ALIASES: Record<string, CalloutKind> = {
+  info: "note",
+  hint: "tip",
+  success: "tip",
+  attention: "warning",
+  danger: "caution",
+  error: "caution",
+};
+
+/** Fold any stored or written kind into one of the five; unknown values become "note". */
+export function calloutKind(value: unknown): CalloutKind {
+  const s = String(value ?? "").trim().toLowerCase();
+  return (CALLOUT_KINDS as readonly string[]).includes(s) ? (s as CalloutKind) : (CALLOUT_KIND_ALIASES[s] ?? "note");
+}
+
+// Fence names that aren't the highlighter's ids.
+const CODE_LANGUAGE_ALIASES: Record<string, string> = { "c++": "cpp", "c#": "csharp", "f#": "fsharp" };
+
+/** A fence's info string ("ts title=x", "TS", "C++") as one lowercase language id ("ts", "cpp"). */
+export function codeLanguage(value: unknown): string {
+  const id = String(value ?? "").trim().split(/\s+/)[0].toLowerCase();
+  return CODE_LANGUAGE_ALIASES[id] ?? id;
+}
+
+/** Props as stored: callouts always carry a valid kind, code blocks a bare language id. Other block types pass through. */
+export function normalizeBlockProps(type: BlockType, props: Record<string, unknown>): Record<string, unknown> {
+  if (type === "callout") return { ...props, kind: calloutKind(props.kind) };
+  if (type === "codeBlock" && props.language !== undefined) return { ...props, language: codeLanguage(props.language) };
+  return props;
+}
+
 export function isTableContent(content: BlockContent): content is TableContent {
   return !Array.isArray(content) && content?.type === "tableContent";
 }

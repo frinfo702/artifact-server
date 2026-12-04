@@ -94,6 +94,145 @@ body {
   padding-left: 14px !important;
 }
 
+/* GFM alerts (callout blocks): a soft tinted panel, hue per kind in --k.
+   The panel is the .bn-block (around BlockNote's .node-callout node view),
+   so nested child blocks sit inside it too. */
+.bn-block:has(> .node-callout) {
+  --k: #3165c4;
+  position: relative;
+  margin-block: 10px;
+  padding: 9px 16px 10px 42px;
+  border-radius: 10px;
+  background: color-mix(in oklab, var(--k) 5.5%, #fdfdfc);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--k) 13%, transparent);
+  font-size: 15px;
+  line-height: 1.55;
+}
+.bn-block:has(> .node-callout > [data-kind="tip"]) { --k: #2c7a47; }
+.bn-block:has(> .node-callout > [data-kind="important"]) { --k: #7148c2; }
+.bn-block:has(> .node-callout > [data-kind="warning"]) { --k: #a86200; }
+.bn-block:has(> .node-callout > [data-kind="caution"]) { --k: #c62828; }
+.artifact-callout { flex: 1; min-width: 0; }
+/* Reading view: an empty body line would leave a blank row under the label. */
+.bn-editor[contenteditable="false"] .artifact-callout-text:has(.ProseMirror-trailingBreak:only-child) {
+  display: none;
+}
+.artifact-callout-icon {
+  position: absolute;
+  left: 14px;
+  top: 15px;
+  color: var(--k);
+}
+.artifact-callout-label select {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.artifact-callout-label select:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) {
+  .artifact-callout-label select:hover { text-decoration: underline; text-underline-offset: 3px; }
+}
+.artifact-callout-label {
+  color: var(--k);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+  margin-bottom: 1px;
+  user-select: none;
+}
+/* Children inside the panel line up with its text, without the nesting rail. */
+.bn-block:has(> .node-callout) > .bn-block-group {
+  margin-left: 0;
+}
+.bn-block:has(> .node-callout) > .bn-block-group > .bn-block-outer::before {
+  display: none;
+}
+
+/* Code block: light sheet, shiki colors (github-light), copy in the top-right corner. */
+.bn-editor .bn-block-content[data-content-type="codeBlock"] {
+  margin-block: 10px;
+  border-radius: 10px;
+  background: #f6f6f4;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+  color: #24292e;
+}
+.bn-editor .bn-block-content[data-content-type="codeBlock"] > pre {
+  padding: 14px 16px;
+  font: 13px / 1.7 var(--mono);
+}
+.bn-block-content[data-content-type="codeBlock"] > pre > code {
+  display: block;
+  min-width: max-content;
+  min-height: 1.7em; /* an empty block keeps one line of height */
+  padding-right: 44px; /* scrolled to the end, line 1 clears the copy button */
+  font: inherit;
+}
+/* Language picker: edit mode only, beside the copy button. */
+.bn-editor[contenteditable="false"] .bn-block-content[data-content-type="codeBlock"] > div:has(> select) {
+  display: none;
+}
+.bn-editor .bn-block-content[data-content-type="codeBlock"] > div > select {
+  top: 11px;
+  left: auto;
+  right: 42px;
+  font: 500 12px / 20px var(--sans);
+  color: var(--ink);
+  text-align: right;
+}
+
+.artifact-code-copy {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+  /* Opaque so a long line scrolling underneath doesn't show through. */
+  background: #f6f6f4;
+  box-shadow: -8px 0 8px #f6f6f4;
+  color: rgba(17, 17, 17, 0.45);
+  transition: background-color 150ms ease-out, color 150ms ease-out, transform 120ms var(--ease-out);
+}
+.artifact-code-copy[data-copied] { color: #1a7f37; }
+.artifact-code-copy:active { transform: scale(0.94); }
+.artifact-code-copy:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+@media (hover: hover) and (pointer: fine) {
+  .artifact-code-copy:hover { background: #ebebe8; color: var(--ink); }
+  .artifact-code-copy[data-copied]:hover { color: #1a7f37; }
+}
+/* Bigger hit area on touch screens, same look. */
+@media (pointer: coarse) {
+  .artifact-code-copy::after { content: ""; position: absolute; inset: -8px; }
+}
+/* Nothing to copy in an empty block. */
+.bn-block-content[data-content-type="codeBlock"]:has(> pre > code:empty) .artifact-code-copy,
+.bn-block-content[data-content-type="codeBlock"]:has(> pre > code > .ProseMirror-trailingBreak:only-child) .artifact-code-copy {
+  display: none;
+}
+
+/* Copy → Check: both icons share one cell and swap with scale + blur + opacity. */
+.artifact-code-copy .copy-icon { display: grid; }
+.artifact-code-copy .copy-icon > svg {
+  grid-area: 1 / 1;
+  transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out), filter 200ms var(--ease-out);
+}
+.artifact-code-copy .copy-icon-check,
+.artifact-code-copy[data-copied] .copy-icon-copy { opacity: 0; transform: scale(0.25); filter: blur(4px); }
+.artifact-code-copy[data-copied] .copy-icon-check { opacity: 1; transform: none; filter: none; }
+@media (prefers-reduced-motion: reduce) {
+  .artifact-code-copy .copy-icon > svg { transition: opacity 150ms ease-out; transform: none !important; filter: none !important; }
+}
+
 .bn-block-content[data-content-type="divider"] hr {
   border-top: 1px solid var(--rule) !important;
 }
@@ -362,13 +501,6 @@ body {
 .bn-shadcn .bn-suggestion-menu svg {
   width: 14px !important;
   height: 14px !important;
-}
-
-/* Active block indicator for comments and remote presence */
-.block-comment-highlight {
-  position: relative;
-  border-radius: 6px;
-  background: rgba(250, 204, 21, 0.14);
 }
 
 /* List page editorial rows */

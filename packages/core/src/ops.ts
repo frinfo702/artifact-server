@@ -11,6 +11,7 @@ import {
   type TextNode,
   type TextStyles,
   cloneValue,
+  normalizeBlockProps,
   isTableContent,
 } from "./schema.js";
 import { compareSortKey } from "./fractional.js";
@@ -312,9 +313,11 @@ export function applyOp(state: DocState, op: Op): { state: DocState; inverse: Op
       }
       const parentId =
         op.block.parent_id === null || state.blocks[op.block.parent_id] ? op.block.parent_id : null;
+      const cloned = cloneValue(op.block);
       const inserted: Block = {
-        ...cloneValue(op.block),
+        ...cloned,
         parent_id: parentId,
+        props: normalizeBlockProps(cloned.type, cloned.props ?? {}),
       };
       return {
         state: {
@@ -379,7 +382,7 @@ export function applyOp(state: DocState, op: Op): { state: DocState; inverse: Op
         else nextProps[k] = cloneValue(v);
       }
       const nextType = op.block_type ?? existing.type;
-      const updated: Block = { ...existing, type: nextType, props: nextProps };
+      const updated: Block = { ...existing, type: nextType, props: normalizeBlockProps(nextType, nextProps) };
       return {
         state: { ...state, blocks: { ...state.blocks, [existing.id]: updated } },
         inverse: [
