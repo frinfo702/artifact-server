@@ -14,6 +14,7 @@ import {
   IDLE_CHECKPOINT_MS,
   OP_LOG_RETENTION_MS,
   applyBatch,
+  applyOp,
   blocksToCompact,
   blocksToMarkdown,
   evaluatePreOpCheckpoint,
@@ -29,6 +30,16 @@ import {
 import { D1CatalogStore } from "./adapters/d1-catalog.js";
 import { R2BlobStore } from "./adapters/r2-blobs.js";
 import type { Env } from "./env.js";
+
+/** First block.insert in `ops` whose id already exists when it would apply, or null. */
+function findDuplicateInsert(state: DocState, ops: Op[]): string | null {
+  let cur = state;
+  for (const op of ops) {
+    if (op.type === "block.insert" && cur.blocks[op.block.id]) return op.block.id;
+    cur = applyOp(cur, op).state;
+  }
+  return null;
+}
 
 interface WsSessionMeta {
   clientId: string;
@@ -342,6 +353,7 @@ export class DocRoom extends DurableObject<Env> {
     state: DocState;
     checkpointCut?: CheckpointMeta;
     needsResync?: boolean;
+    duplicateBlockId?: string;
   } {
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
@@ -352,6 +364,7 @@ export class DocRoom extends DurableObject<Env> {
       state: DocState;
       checkpointCut?: CheckpointMeta;
       needsResync?: boolean;
+      duplicateBlockId?: string;
     };
 
     this.ctx.storage.transactionSync(() => {
@@ -385,6 +398,12 @@ export class DocRoom extends DurableObject<Env> {
         missedOps.length > 0 ? transformBatch(params.ops, missedOps, "right") : params.ops;
 
       let state = this.loadState();
+
+      const duplicateBlockId = findDuplicateInsert(state, transformedOps);
+      if (duplicateBlockId) {
+        result = { rev: currentRev, transformedOps: [], state, duplicateBlockId };
+        return;
+      }
 
       // Pre-op heuristic checkpoint check (actor switch or >= 15m window)
       const lastCpRev = Number(this.getMeta("last_checkpoint_rev") ?? "0");
@@ -599,7 +618,10 @@ export class DocRoom extends DurableObject<Env> {
         opId: msg.op_id,
       });
 
-      if (res.needsResync) {
+      if (res.needsResync || res.duplicateBlockId) {
+        if (res.duplicateBlockId) {
+          console.warn(`ws ops rejected: block.insert ${res.duplicateBlockId} already exists; resyncing client`);
+        }
         const ordered = orderedBlocks(Object.values(res.state.blocks));
         ws.send(
           JSON.stringify({
@@ -806,6 +828,12 @@ export class DocRoom extends DurableObject<Env> {
         return Response.json(
           { error: "base_rev is older than retained op_log; read document again", current_rev: res.rev },
           { status: 409 },
+        );
+      }
+      if (res.duplicateBlockId) {
+        return Response.json(
+          { error: `block.insert: block ${res.duplicateBlockId} already exists`, current_rev: res.rev },
+          { status: 400 },
         );
       }
       this.broadcast({

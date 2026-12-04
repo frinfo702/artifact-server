@@ -135,6 +135,59 @@ describe("Artifact Server v2 E2E (Workers + DocRoom DO + D1 + R2)", () => {
     expect(read.payload.blocks[1]).toMatchObject({ id: b2.id, md: "Beta 2nd line." });
   });
 
+  it("patch_doc edits place blocks via after_block_id and reject duplicate insert ids", async () => {
+    const created = await mcp("create_doc", { title: "Edits Spec", markdown: "A.\n\nB.\n" });
+    const docId = created.payload.artifact_id as string;
+    const [a, b] = created.payload.blocks as { id: string }[];
+
+    // Passing an existing id as block_id (the old, misdocumented shape) must fail, not vanish.
+    const dup = await mcp("patch_doc", {
+      artifact_id: docId,
+      edits: [{ action: "insert_after", block_id: a.id, md: "lost" }],
+    });
+    expect(dup.isError).toBe(true);
+    expect(dup.payload).toContain("already exists");
+    let read = await mcp("read_doc", { artifact_id: docId });
+    expect(read.payload.rev).toBe(0);
+    expect(read.payload.blocks).toHaveLength(2);
+
+    const unknownAfter = await mcp("patch_doc", {
+      artifact_id: docId,
+      edits: [{ action: "insert_after", after_block_id: "blk_missing", md: "lost" }],
+    });
+    expect(unknownAfter.isError).toBe(true);
+    expect(unknownAfter.payload).toContain("not a top-level block");
+
+    const ins = await mcp("patch_doc", {
+      artifact_id: docId,
+      edits: [{ action: "insert_after", after_block_id: a.id, md: "Between." }],
+    });
+    expect(ins.isError).toBe(false);
+    read = await mcp("read_doc", { artifact_id: docId });
+    expect(read.payload.blocks.map((x: { md: string }) => x.md)).toEqual(["A.", "Between.", "B."]);
+
+    const mv = await mcp("patch_doc", {
+      artifact_id: docId,
+      edits: [{ action: "move", block_id: a.id, after_block_id: b.id }],
+    });
+    expect(mv.isError).toBe(false);
+    read = await mcp("read_doc", { artifact_id: docId });
+    expect(read.payload.blocks.map((x: { md: string }) => x.md)).toEqual(["Between.", "B.", "A."]);
+
+    // Two moves in one batch: the second must see the order left by the first.
+    const mid = read.payload.blocks[0].id as string;
+    const batch = await mcp("patch_doc", {
+      artifact_id: docId,
+      edits: [
+        { action: "move", block_id: a.id },
+        { action: "move", block_id: mid, after_block_id: a.id },
+      ],
+    });
+    expect(batch.isError).toBe(false);
+    read = await mcp("read_doc", { artifact_id: docId });
+    expect(read.payload.blocks.map((x: { md: string }) => x.md)).toEqual(["A.", "Between.", "B."]);
+  });
+
   it("coalesces consecutive renames by one actor into a single rename checkpoint", async () => {
     const created = await mcp("create_doc", { title: "Draft", markdown: "Body.\n" }, "human:ken|Ken");
     const docId = created.payload.artifact_id as string;

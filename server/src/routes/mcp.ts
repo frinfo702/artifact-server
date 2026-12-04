@@ -99,14 +99,38 @@ const TOOLS: Record<string, ToolDef> = {
   },
   patch_doc: {
     description:
-      "Apply OT-merged edits to a document using stable block IDs. Supports atomic ops[] OR shorthand edits[] ({action: 'replace'|'insert_after'|'delete'|'move', block_id, type?, md?, headers?, rows?, target_block_id?}).",
+      "Apply OT-merged edits to a document using stable block IDs: atomic ops[], or shorthand edits[] as described by its schema. A block.insert whose id already exists is rejected.",
     inputSchema: {
       type: "object",
       properties: {
         artifact_id: { type: "string" },
         base_rev: { type: "integer" },
         ops: { type: "array", items: { type: "object" } },
-        edits: { type: "array", items: { type: "object" } },
+        edits: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              action: { type: "string", enum: ["replace", "insert_after", "delete", "move"] },
+              block_id: {
+                type: "string",
+                description:
+                  "replace/delete/move: the block to change. insert_after: optional id for the new block; it must not exist yet.",
+              },
+              after_block_id: {
+                type: "string",
+                description:
+                  "insert_after/move: the top-level block to place it after. Omit to append (insert_after) or to move to the top (move).",
+              },
+              type: { type: "string" },
+              props: { type: "object" },
+              md: { type: "string" },
+              headers: { type: "array", items: { type: "string" } },
+              rows: { type: "array", items: { type: "array", items: { type: "string" } } },
+            },
+            required: ["action"],
+          },
+        },
       },
       required: ["artifact_id"],
     },
@@ -128,7 +152,15 @@ const TOOLS: Record<string, ToolDef> = {
 
       if (edits && edits.length > 0) {
         const doc = (await roomJson(env, id, "/read?format=json")) as { blocks: Block[] };
-        const roots = doc.blocks.filter((b) => b.parent_id === null);
+        let roots = doc.blocks.filter((b) => b.parent_id === null);
+        const rootIndex = (blockId: string) => {
+          const i = roots.findIndex((b) => b.id === blockId);
+          if (i < 0) throw new ArtifactError(`after_block_id ${blockId} is not a top-level block`);
+          return i;
+        };
+        // Sort key for a block placed right after roots[idx] (idx -1 = top).
+        const keyAfter = (idx: number) =>
+          generateKeyBetween(idx >= 0 ? roots[idx].sort_key : null, idx + 1 < roots.length ? roots[idx + 1].sort_key : null);
         for (const e of edits) {
           if (e.action === "delete" && e.block_id) {
             ops.push({ type: "block.delete", block_id: e.block_id });
@@ -149,10 +181,8 @@ const TOOLS: Record<string, ToolDef> = {
               });
             }
           } else if (e.action === "insert_after") {
-            const idx = e.after_block_id ? roots.findIndex((b) => b.id === e.after_block_id) : roots.length - 1;
-            const prevKey = idx >= 0 && roots[idx] ? roots[idx].sort_key : null;
-            const nextKey = idx >= 0 && idx + 1 < roots.length ? roots[idx + 1].sort_key : null;
-            const sortKey = generateKeyBetween(prevKey, nextKey);
+            const idx = e.after_block_id ? rootIndex(e.after_block_id) : roots.length - 1;
+            const sortKey = keyAfter(idx);
             const newBlock: Block = {
               id: e.block_id ?? newBlockId(),
               parent_id: null,
@@ -164,15 +194,16 @@ const TOOLS: Record<string, ToolDef> = {
             roots.splice(idx + 1, 0, newBlock);
             ops.push({ type: "block.insert", block: newBlock });
           } else if (e.action === "move" && e.block_id) {
-            const idx = e.after_block_id ? roots.findIndex((b) => b.id === e.after_block_id) : -1;
-            const prevKey = idx >= 0 && roots[idx] ? roots[idx].sort_key : null;
-            const nextKey = idx + 1 < roots.length ? roots[idx + 1].sort_key : null;
-            ops.push({
-              type: "block.move",
-              block_id: e.block_id,
-              parent_id: null,
-              sort_key: generateKeyBetween(prevKey, nextKey),
-            });
+            const blockId = e.block_id;
+            if (e.after_block_id === blockId) throw new ArtifactError("move: after_block_id must differ from block_id");
+            const moving = roots.find((b) => b.id === blockId) ?? doc.blocks.find((b) => b.id === blockId);
+            if (!moving) throw new ArtifactError(`move: block ${blockId} does not exist`);
+            // Keep roots in step so later edits in this batch see the new order.
+            roots = roots.filter((b) => b.id !== blockId);
+            const idx = e.after_block_id ? rootIndex(e.after_block_id) : -1;
+            const sortKey = keyAfter(idx);
+            roots.splice(idx + 1, 0, { ...moving, parent_id: null, sort_key: sortKey });
+            ops.push({ type: "block.move", block_id: blockId, parent_id: null, sort_key: sortKey });
           }
         }
       }
