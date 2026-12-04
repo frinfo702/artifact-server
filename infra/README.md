@@ -17,10 +17,37 @@ permissions are listed at the top of `setup.sh`.
 
 ## Remote MCP
 
+Add `https://<mcp_host>/mcp` as a remote (Streamable HTTP) server, then sign in
+through Access in the browser.
+
 ```sh
+# Claude Code: signs in on the first tool call
 claude mcp add --transport http artifacts https://<mcp_host>/mcp
+
+# Codex
+codex mcp add artifacts --url https://<mcp_host>/mcp
+codex mcp login artifacts
+
+# opencode (--global for every project)
+opencode mcp add artifacts --url https://<mcp_host>/mcp
+opencode mcp auth artifacts
 ```
 
-The client opens a browser for the Access sign-in once, then refreshes its
-token for two weeks. `ARTIFACT_TOKEN` still works on `https://<app_host>/mcp`
-for clients that cannot sign in.
+Antigravity CLI (`agy`) has no add command. Put the server in
+`~/.gemini/config/mcp_config.json`, then sign in from `/mcp` inside `agy`:
+
+```json
+{
+  "mcpServers": {
+    "artifacts": { "serverUrl": "https://<mcp_host>/mcp" }
+  }
+}
+```
+
+Claude Code is the only client tested so far. Codex and opencode sign in through
+a localhost callback, and agy through `https://antigravity.google/oauth-callback`,
+both of which the Access app accepts.
+
+The client signs in once, then refreshes its token for two weeks.
+`ARTIFACT_TOKEN` still works on `https://<app_host>/mcp` for clients that
+cannot sign in.

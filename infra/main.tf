@@ -95,7 +95,10 @@ resource "cloudflare_zero_trust_access_application" "mcp" {
       enabled                = true
       allow_any_on_localhost = true # Claude Code and other local clients
       allow_any_on_loopback  = true
-      allowed_uris           = ["https://claude.ai/api/mcp/auth_callback"]
+      allowed_uris = [
+        "https://claude.ai/api/mcp/auth_callback",
+        "https://antigravity.google/oauth-callback", # agy (Antigravity CLI)
+      ]
     }
     grant = {
       access_token_lifetime = "15m"
