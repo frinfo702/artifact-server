@@ -51,19 +51,38 @@ import { api } from "../api";
 import type { PeerPresence } from "../sync-client";
 import { Callout } from "./CalloutBlock";
 import { CodeBlock } from "./CodeBlock";
+import { Footnote, FootnoteRef, collectFootnotes, setFootnoteNotes } from "./Footnotes";
+import { ImageBlock } from "./ImageBlock";
+import { InlineMath } from "./InlineMath";
+import { NumberedListBlock } from "./NumberedList";
+import { Kbd, Sub, Sup } from "./marks";
+import { GroupedSlashMenu, slashItems } from "./SlashMenu";
+import { ToggleBlock } from "./ToggleBlock";
 import { ArtifactMention } from "./MentionInline";
 
 const schema = BlockNoteSchema.create({
-  blockSpecs: { ...defaultBlockSpecs, callout: Callout(), codeBlock: CodeBlock() },
+  blockSpecs: {
+    ...defaultBlockSpecs,
+    callout: Callout(),
+    codeBlock: CodeBlock(),
+    toggleListItem: ToggleBlock(),
+    numberedListItem: NumberedListBlock(),
+    image: ImageBlock(),
+    footnote: Footnote(),
+  },
   inlineContentSpecs: {
     ...defaultInlineContentSpecs,
     artifactMention: ArtifactMention,
+    math: InlineMath,
+    footnoteRef: FootnoteRef,
   },
-  styleSpecs: defaultStyleSpecs,
+  styleSpecs: { ...defaultStyleSpecs, kbd: Kbd, sub: Sub, sup: Sup },
 });
 
 function coreInlineToBn(nodes: InlineNode[]): any[] {
   return nodes.map((n) => {
+    if (n.type === "math") return { type: "math", props: { latex: n.latex } };
+    if (n.type === "footnoteRef") return { type: "footnoteRef", props: { label: n.label } };
     if (n.type === "artifactMention") {
       return {
         type: "artifactMention",
@@ -101,6 +120,10 @@ function bnInlineToCore(nodes: any): InlineNode[] {
           ...(c.styles && Object.keys(c.styles).length ? { styles: c.styles } : {}),
         })),
       });
+    } else if (n.type === "math") {
+      out.push({ type: "math", latex: String(n.props?.latex ?? "") });
+    } else if (n.type === "footnoteRef") {
+      out.push({ type: "footnoteRef", label: String(n.props?.label ?? "") });
     } else if (n.type === "text") {
       out.push({
         type: "text",
@@ -116,12 +139,17 @@ function coreTreeNodeToBn(node: BlockTreeNode): any {
   const type = node.type;
   let content: any;
   if (isTableContent(node.content)) {
+    knownAlign.set(node.id, node.content.columnAlign);
     content = {
       type: "tableContent",
       columnWidths: node.content.columnWidths ?? [],
       headerRows: node.content.headerRows ?? 1,
       rows: node.content.rows.map((r) => ({
-        cells: r.cells.map((c) => coreInlineToBn(c)),
+        cells: r.cells.map((c, i) => {
+          // GFM column alignment lives on each cell in BlockNote.
+          const align = (node.content as TableContent).columnAlign?.[i];
+          return align ? { type: "tableCell", props: { textAlignment: align }, content: coreInlineToBn(c) } : coreInlineToBn(c);
+        }),
       })),
     };
   } else if (type === "divider" || type === "image" || type === "file") {
@@ -146,6 +174,34 @@ export function coreBlocksToBn(blocks: CoreBlock[]): any[] {
   return tree.map(coreTreeNodeToBn);
 }
 
+// Last known column alignment per table. BlockNote can't tell an explicit left (`:---`) from none,
+// so a column that was explicitly left and is still left in the editor stays explicit.
+const knownAlign = new Map<string, TableContent["columnAlign"]>();
+
+/** GFM alignment per column, read from the first row's cells; omitted when no column has one. */
+function columnAlign(id: string, cells: any[] | undefined): Pick<TableContent, "columnAlign"> {
+  const before = knownAlign.get(id);
+  const align = (cells ?? []).map((c, i) => {
+    const a = Array.isArray(c) ? undefined : c?.props?.textAlignment;
+    if (a === "center" || a === "right") return a;
+    return (!a || a === "left") && before?.[i] === "left" ? "left" : null;
+  });
+  knownAlign.set(id, align);
+  return align.some(Boolean) ? { columnAlign: align } : {};
+}
+
+// Props our block wrappers add, dropped when at their default so ordinary blocks don't carry them.
+const ADDED_DEFAULTS: Record<string, Record<string, unknown>> = {
+  codeBlock: { align: "center", view: "sheet" },
+  toggleListItem: { style: "chevron" },
+  image: { href: "", darkUrl: "", view: "bare" },
+};
+function withoutDefaults(type: string, props: Record<string, unknown>) {
+  const defaults = ADDED_DEFAULTS[type];
+  if (!defaults) return props;
+  return Object.fromEntries(Object.entries(props).filter(([k, v]) => !(k in defaults) || defaults[k] !== v));
+}
+
 export function bnBlocksToTreeInput(bnBlocks: any[]): TreeInputNode[] {
   return bnBlocks.map((b) => {
     let content: BlockContent;
@@ -154,6 +210,7 @@ export function bnBlocksToTreeInput(bnBlocks: any[]): TreeInputNode[] {
         type: "tableContent",
         columnWidths: b.content.columnWidths,
         headerRows: b.content.headerRows,
+        ...columnAlign(String(b.id), b.content.rows?.[0]?.cells),
         rows: (b.content.rows ?? []).map((r: any) => ({
           cells: (r.cells ?? []).map((c: any) =>
             Array.isArray(c) ? bnInlineToCore(c) : bnInlineToCore(c?.content),
@@ -167,7 +224,7 @@ export function bnBlocksToTreeInput(bnBlocks: any[]): TreeInputNode[] {
     return {
       id: String(b.id),
       type: b.type,
-      props: b.props ?? {},
+      props: withoutDefaults(b.type, b.props ?? {}),
       content,
       children: b.children ? bnBlocksToTreeInput(b.children) : [],
     };
@@ -343,6 +400,15 @@ export function BlockEditor({
       uploadFile: api.uploadBlob,
     },
     [docKey],
+  );
+
+  // Footnote numbers and texts, shared by refs and notes; recomputed whenever the doc changes.
+  const refreshFootnotes = useCallback(() => setFootnoteNotes(collectFootnotes(editor.document)), [editor]);
+  useEffect(refreshFootnotes, [refreshFootnotes, externalBlocksSignal?.seq]);
+
+  const getSlashItems = useCallback(
+    async (query: string) => slashItems(editor, query, () => editor.getExtension(SuggestionMenu)?.openSuggestionMenu(":")),
+    [editor],
   );
 
   // Sync external / remote OT state into BlockNote cleanly without triggering local diff emission
@@ -535,7 +601,9 @@ export function BlockEditor({
           formattingToolbar={false}
           sideMenu={false}
           tableHandles={false}
+          slashMenu={false}
           onChange={() => {
+            refreshFootnotes();
             if (suppressRef.current || !editable) return;
             onTreeChange(bnBlocksToTreeInput(editor.document));
           }}
@@ -565,6 +633,14 @@ export function BlockEditor({
             />
           </div>
           <SuggestionMenuController triggerCharacter="@" getItems={getMentionItems} />
+          {editable && (
+            <SuggestionMenuController
+              triggerCharacter="/"
+              getItems={getSlashItems}
+              suggestionMenuComponent={GroupedSlashMenu}
+              onItemClick={(item) => item.onItemClick()}
+            />
+          )}
         </BlockNoteView>
       </div>
     </div>

@@ -147,8 +147,8 @@ export function assignSortKeys(
 
 function atomEqual(a: InlineAtom, b: InlineAtom): boolean {
   if (a.kind !== b.kind) return false;
-  if (a.kind === "mention" && b.kind === "mention") {
-    return a.artifactId === b.artifactId && a.title === b.title;
+  if (a.kind === "node" && b.kind === "node") {
+    return JSON.stringify(a.node) === JSON.stringify(b.node);
   }
   if (a.kind === "char" && b.kind === "char") {
     return a.char === b.char && a.linkHref === b.linkHref && stylesEqual(a.styles, b.styles);

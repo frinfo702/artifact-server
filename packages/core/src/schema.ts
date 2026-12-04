@@ -12,6 +12,8 @@ export type BlockType =
   | "checkListItem"
   | "quote"
   | "callout"
+  | "toggleListItem"
+  | "footnote"
   | "divider"
   | "codeBlock"
   | "table"
@@ -26,6 +28,9 @@ export interface TextStyles {
   code?: boolean;
   textColor?: string;
   backgroundColor?: string;
+  sub?: boolean;
+  sup?: boolean;
+  kbd?: boolean;
 }
 
 export interface TextNode {
@@ -46,7 +51,22 @@ export interface ArtifactMentionNode {
   title?: string;
 }
 
-export type InlineNode = TextNode | LinkNode | ArtifactMentionNode;
+/** Inline LaTeX ($…$). Display math is a codeBlock with language "math". */
+export interface MathNode {
+  type: "math";
+  latex: string;
+}
+
+/** A footnote reference ([^label]); its text is the `footnote` block with the same label. */
+export interface FootnoteRefNode {
+  type: "footnoteRef";
+  label: string;
+}
+
+export type InlineNode = TextNode | LinkNode | ArtifactMentionNode | MathNode | FootnoteRefNode;
+
+/** Inline nodes that are one indivisible unit in text ops (no characters inside). */
+export type AtomNode = ArtifactMentionNode | MathNode | FootnoteRefNode;
 
 export interface TableRow {
   cells: InlineNode[][];
@@ -55,6 +75,8 @@ export interface TableRow {
 export interface TableContent {
   type: "tableContent";
   columnWidths?: (number | undefined)[];
+  /** GFM column alignment, one entry per column; null = not set. */
+  columnAlign?: ("left" | "center" | "right" | null)[];
   headerRows?: number;
   rows: TableRow[];
 }
@@ -170,10 +192,33 @@ export function codeLanguage(value: unknown): string {
   return CODE_LANGUAGE_ALIASES[id] ?? id;
 }
 
-/** Props as stored: callouts always carry a valid kind, code blocks a bare language id. Other block types pass through. */
+// Per-block presentation choices. The first value is the default.
+export const BLOCK_VIEWS = {
+  mathAlign: ["center", "left"],
+  mermaidView: ["sheet", "split"],
+  toggleStyle: ["chevron", "peek"],
+  imageView: ["bare", "lightbox", "captioned"],
+} as const;
+
+const oneOf = <T extends readonly string[]>(values: T, v: unknown): T[number] =>
+  (values as readonly string[]).includes(String(v)) ? (v as T[number]) : values[0];
+
+/**
+ * Props as stored. Callouts always carry a valid kind, code blocks a bare language id, and the
+ * per-block view props (math align, Mermaid view, toggle style, image view) one of their values
+ * when present. Other props pass through.
+ */
 export function normalizeBlockProps(type: BlockType, props: Record<string, unknown>): Record<string, unknown> {
   if (type === "callout") return { ...props, kind: calloutKind(props.kind) };
-  if (type === "codeBlock" && props.language !== undefined) return { ...props, language: codeLanguage(props.language) };
+  if (type === "codeBlock") {
+    const out = { ...props };
+    if (out.language !== undefined) out.language = codeLanguage(out.language);
+    if (out.align !== undefined) out.align = oneOf(BLOCK_VIEWS.mathAlign, out.align);
+    if (out.view !== undefined) out.view = oneOf(BLOCK_VIEWS.mermaidView, out.view);
+    return out;
+  }
+  if (type === "toggleListItem" && props.style !== undefined) return { ...props, style: oneOf(BLOCK_VIEWS.toggleStyle, props.style) };
+  if (type === "image" && props.view !== undefined) return { ...props, view: oneOf(BLOCK_VIEWS.imageView, props.view) };
   return props;
 }
 

@@ -6,6 +6,7 @@ import {
   type Block,
   type BlockContent,
   type BlockType,
+  type AtomNode,
   type DocState,
   type InlineNode,
   type TextNode,
@@ -35,7 +36,7 @@ export type Op =
 /** Internal code-point atom so emoji/surrogate pairs are never split. */
 export type InlineAtom =
   | { kind: "char"; char: string; styles: TextStyles; linkHref?: string }
-  | { kind: "mention"; artifactId: string; title?: string };
+  | { kind: "node"; node: AtomNode };
 
 function normalizeStyles(styles?: TextStyles): TextStyles {
   if (!styles) return {};
@@ -85,8 +86,8 @@ export function inlineToAtoms(nodes: InlineNode[]): InlineAtom[] {
           atoms.push({ kind: "char", char: ch, styles, linkHref: node.href });
         }
       }
-    } else if (node.type === "artifactMention") {
-      atoms.push({ kind: "mention", artifactId: node.artifactId, title: node.title });
+    } else {
+      atoms.push({ kind: "node", node: cloneValue(node) });
     }
   }
   return atoms;
@@ -115,13 +116,9 @@ export function atomsToInline(atoms: InlineAtom[]): InlineNode[] {
   };
 
   for (const atom of atoms) {
-    if (atom.kind === "mention") {
+    if (atom.kind === "node") {
       flushLink();
-      nodes.push({
-        type: "artifactMention",
-        artifactId: atom.artifactId,
-        ...(atom.title ? { title: atom.title } : {}),
-      });
+      nodes.push(cloneValue(atom.node));
       continue;
     }
     if (atom.linkHref) {
@@ -160,6 +157,8 @@ export function inlinePlainText(content: BlockContent): string {
     .map((n) => {
       if (n.type === "text") return n.text;
       if (n.type === "link") return n.content.map((c) => c.text).join("");
+      if (n.type === "math") return n.latex;
+      if (n.type === "footnoteRef") return "";
       return `@${n.title ?? n.artifactId}`;
     })
     .join("");
