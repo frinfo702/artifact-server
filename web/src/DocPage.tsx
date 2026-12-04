@@ -156,7 +156,11 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
           },
           onCheckpointCreated: (cp) => {
             if (!alive) return;
-            setCheckpoints((prev) => (prev.some((x) => x.id === cp.id) ? prev : [cp, ...prev]));
+            setCheckpoints((prev) =>
+              prev.some((x) => x.id === cp.id)
+                ? prev.map((x) => (x.id === cp.id ? cp : x))
+                : [cp, ...prev],
+            );
           },
           onRoleChanged: (nextRole) => alive && setRole(nextRole),
           onRevoked: () => alive && setError("This share link has been revoked."),

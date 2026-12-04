@@ -135,6 +135,61 @@ describe("Artifact Server v2 E2E (Workers + DocRoom DO + D1 + R2)", () => {
     expect(read.payload.blocks[1]).toMatchObject({ id: b2.id, md: "Beta 2nd line." });
   });
 
+  it("coalesces consecutive renames by one actor into a single rename checkpoint", async () => {
+    const created = await mcp("create_doc", { title: "Draft", markdown: "Body.\n" }, "human:ken|Ken");
+    const docId = created.payload.artifact_id as string;
+    let rev = 0;
+    const title = "Artifacts";
+    for (let i = 1; i <= title.length; i++) {
+      const r = await mcp(
+        "patch_doc",
+        { artifact_id: docId, base_rev: rev, ops: [{ type: "doc.rename", title: title.slice(0, i) }] },
+        "human:ken|Ken",
+      );
+      expect(r.isError).toBe(false);
+      rev = r.payload.rev;
+    }
+    const cps = (await (await req(`/api/docs/${docId}/checkpoints`)).json()) as {
+      trigger_reason: string;
+      title_snapshot: string;
+      rev: number;
+    }[];
+    const renames = cps.filter((c) => c.trigger_reason === "rename");
+    expect(renames).toHaveLength(1);
+    expect(renames[0]).toMatchObject({ title_snapshot: title, rev });
+  });
+
+  it("starts a new rename checkpoint when the batch edits the body or another actor renames", async () => {
+    const created = await mcp("create_doc", { title: "Draft", markdown: "Body.\n" }, "human:ken|Ken");
+    const docId = created.payload.artifact_id as string;
+    const blockId = (created.payload.blocks as { id: string }[])[0].id;
+    const steps: [Record<string, unknown>[], string][] = [
+      [[{ type: "doc.rename", title: "A" }], "human:ken|Ken"],
+      // rename + body edit in one batch: must not overwrite the "A" checkpoint
+      [
+        [
+          { type: "doc.rename", title: "AB" },
+          { type: "block.text_op", block_id: blockId, delta: [{ insert: [{ type: "text", text: "X" }] }] },
+        ],
+        "human:ken|Ken",
+      ],
+      // another actor's rename: must not overwrite Ken's checkpoint
+      [[{ type: "doc.rename", title: "ABC" }], "agent:claude|Claude"],
+    ];
+    let rev = 0;
+    for (const [ops, actor] of steps) {
+      const r = await mcp("patch_doc", { artifact_id: docId, base_rev: rev, ops }, actor);
+      expect(r.isError).toBe(false);
+      rev = r.payload.rev;
+    }
+    const cps = (await (await req(`/api/docs/${docId}/checkpoints`)).json()) as {
+      trigger_reason: string;
+      title_snapshot: string;
+    }[];
+    const titles = cps.filter((c) => c.trigger_reason === "rename").map((c) => c.title_snapshot);
+    expect(titles.sort()).toEqual(["A", "AB", "ABC"]);
+  });
+
   it("supports WebSocket 50ms sync, comment offset OT tracking, checkpoints, and restore", async () => {
     const created = await mcp("create_doc", {
       title: "WS & Comments",

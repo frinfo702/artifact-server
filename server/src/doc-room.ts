@@ -252,13 +252,15 @@ export class DocRoom extends DurableObject<Env> {
     message?: string | null;
     actor?: Actor | null;
     nowIso?: string;
+    /** Overwrite this checkpoint in place (same id) instead of inserting a new one. */
+    replaceId?: string;
   }): CheckpointMeta {
-    const id = newId("chk");
+    const id = params.replaceId ?? newId("chk");
     const nowIso = params.nowIso ?? new Date().toISOString();
     const ordered = orderedBlocks(Object.values(params.state.blocks));
     const pinned = params.pinned ? 1 : 0;
     this.sql.exec(
-      `INSERT INTO checkpoints (id, rev, pinned, trigger_reason, message, actor_json, title_snapshot, blocks_json, created_at) ` +
+      `INSERT OR REPLACE INTO checkpoints (id, rev, pinned, trigger_reason, message, actor_json, title_snapshot, blocks_json, created_at) ` +
         `VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
       id,
       params.rev,
@@ -451,12 +453,30 @@ export class DocRoom extends DurableObject<Env> {
       }
 
       if (transformedOps.some((o) => o.type === "doc.rename")) {
+        // A run of renames by one actor with no other op in between (e.g. typing in the
+        // title field) keeps updating a single "rename" checkpoint instead of cutting one per keystroke.
+        const last = this.sql
+          .exec(`SELECT id, rev, pinned, trigger_reason, actor_json FROM checkpoints ORDER BY rowid DESC LIMIT 1`)
+          .toArray()[0] as
+          | { id: string; rev: number; pinned: number; trigger_reason: string; actor_json: string | null }
+          | undefined;
+        // Only a rename-only batch may overwrite: one that also edits the body must keep the
+        // pre-edit state as its own restore point.
+        const extendsRun =
+          transformedOps.every((o) => o.type === "doc.rename") &&
+          last !== undefined &&
+          last.trigger_reason === "rename" &&
+          last.pinned === 0 &&
+          last.rev === currentRev &&
+          last.actor_json !== null &&
+          (JSON.parse(last.actor_json) as Actor).id === params.actor.id;
         checkpointCut = this.cutCheckpoint({
           state,
           rev: newRev,
           reason: "rename",
           actor: params.actor,
           nowIso,
+          replaceId: extendsRun ? last.id : undefined,
         });
       }
 
