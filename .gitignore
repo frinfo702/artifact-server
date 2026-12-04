@@ -11,3 +11,10 @@ cli/artifact
 # Third-party agent skills: restored from skills-lock.json, not redistributed
 .agents/
 .claude/skills/
+
+# Terraform: state holds resource ids, tfvars holds the account id
+infra/.terraform/
+infra/*.tfstate*
+infra/*.tfvars
+# Rendered by infra/setup.sh from wrangler.jsonc + terraform output
+wrangler.production.jsonc

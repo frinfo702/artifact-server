@@ -42,9 +42,37 @@
   "vars": {
     "APP_ORIGIN": "http://localhost:8787",
     "CONTENT_ORIGIN": "http://localhost:8787"
+  },
+  // Deployed by infra/setup.sh, which renders wrangler.production.jsonc from
+  // this file with every REPLACE_<name> set to `terraform output <name>`.
+  // Bindings and vars are not inherited by an env, so they are repeated here.
+  "env": {
+    "production": {
+      "routes": [
+        { "pattern": "REPLACE_app_host", "custom_domain": true },
+        { "pattern": "REPLACE_content_host", "custom_domain": true }
+      ],
+      // Off: one shared host would put untrusted artifact HTML on the app origin.
+      "workers_dev": false,
+      "preview_urls": false,
+      "durable_objects": {
+        "bindings": [{ "name": "DOC_ROOMS", "class_name": "DocRoom" }]
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "artifact-server",
+          "database_id": "REPLACE_d1_database_id",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "artifact-server-blobs" }],
+      "vars": {
+        "APP_ORIGIN": "https://REPLACE_app_host",
+        "CONTENT_ORIGIN": "https://REPLACE_content_host",
+        "CF_ACCESS_TEAM_DOMAIN": "REPLACE_cf_access_team_domain",
+        "CF_ACCESS_AUD": "REPLACE_cf_access_aud"
+      }
+    }
   }
-  // Production: set APP_ORIGIN/CONTENT_ORIGIN to your domain and add
-  // "routes": [{ "pattern": "app.example.com", "custom_domain": true },
-  //            { "pattern": "usercontent.example.com", "custom_domain": true }],
-  // "workers_dev": false, "preview_urls": false
 }
