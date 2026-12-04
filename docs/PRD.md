@@ -26,7 +26,7 @@ Artifact Server v2 is a self-hosted, Google Docs / Notion-style block-based coll
 - **Shared Core (`packages/core`)**: Runtime-agnostic TypeScript (`schema`, `fractional`, `ops`, `ot`, `tree`, `markdown`, `history`) enabling future portability to AWS (ECS/Lambda + S3 + RDS/SQLite).
 - **Web Editor (`web/`)**: React 19 + Vite + BlockNote (`@blocknote/shadcn`) + Radix UI + Tailwind CSS v4 (MPL-2.0 / MIT compatible; avoids GPLv3 `@blocknote/xl-*` packages).
 - **CLI (`cli/`)**: Single static Go binary (`artifact`).
-- **Auth**: Cloudflare Access JWT (Web) + Bearer token (`ARTIFACT_TOKEN` + `X-Artifact-Actor`) for CLI/MCP + zero-account-DB capability share links (`/s/<token>` with `view | comment | edit`).
+- **Auth**: Cloudflare Access JWT (Web) + Access Managed OAuth for remote MCP clients on a separate `mcp_host` + Bearer token (`ARTIFACT_TOKEN` + `X-Artifact-Actor`) for CLI and headless MCP + zero-account-DB capability share links (`/s/<token>` with `view | comment | edit`).
 
 ### Cloudflare Free-Tier ($0/mo) Guardrails
 1. `new_sqlite_classes: ["DocRoom"]` in `wrangler.jsonc` for Free-tier SQLite-backed Durable Objects.

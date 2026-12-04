@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { authenticateMcp } from "../src/auth.js";
+import { authenticateMcp, authenticateUser } from "../src/auth.js";
 import type { Env } from "../src/env.js";
 
 const TEAM = "team.cloudflareaccess.com";
@@ -25,8 +25,11 @@ async function jwt(aud: string, exp = Math.floor(Date.now() / 1000) + 60) {
   return `${head}.${body}.${b64url(new Uint8Array(sig))}`;
 }
 
-const call = (headers: Record<string, string>) =>
-  authenticateMcp({ env, req: { url: "https://mcp.example.com/mcp", header: (n) => headers[n.toLowerCase()] } });
+const req = (url: string, headers: Record<string, string>) => ({
+  env,
+  req: { url, header: (n: string) => headers[n.toLowerCase()] },
+});
+const call = (headers: Record<string, string>) => authenticateMcp(req("https://mcp.example.com/mcp", headers));
 
 beforeAll(async () => {
   keys = (await crypto.subtle.generateKey(
@@ -59,5 +62,14 @@ describe("authenticateMcp", () => {
   it("still accepts ARTIFACT_TOKEN and rejects a wrong one", async () => {
     expect(await call({ authorization: "Bearer secret" })).toMatchObject({ id: "agent:mcp", kind: "agent" });
     expect(await call({ authorization: "Bearer nope" })).toBeNull();
+  });
+});
+
+describe("authenticateUser", () => {
+  const web = (token: string) => authenticateUser(req("https://app.example.com/api/docs", { "cf-access-jwt-assertion": token }));
+
+  it("accepts an Access JWT for the web app and rejects one for the MCP app", async () => {
+    expect(await web(await jwt(WEB_AUD))).toMatchObject({ id: "human:me@example.com", kind: "human" });
+    expect(await web(await jwt(MCP_AUD))).toBeNull();
   });
 });

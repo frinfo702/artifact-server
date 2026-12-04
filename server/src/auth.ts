@@ -79,7 +79,7 @@ function base64UrlToBytes(str: string): Uint8Array {
 
 // Returns the signed-in email (or sub) when jwt is a valid Access token for the
 // Access application whose AUD tag is aud, else null.
-export async function verifyCfAccessJwt(env: Env, jwt: string, aud: string | undefined): Promise<string | null> {
+async function verifyCfAccessJwt(env: Env, jwt: string, aud: string | undefined): Promise<string | null> {
   if (!env.CF_ACCESS_TEAM_DOMAIN || !aud) return null;
   const parts = jwt.split(".");
   if (parts.length !== 3) return null;
