@@ -47,7 +47,6 @@ import {
   blocksToTree,
   type BlockTreeNode,
   isTableContent,
-  markdownToBlocks,
   normalizeBlockProps,
 } from "@artifact/core";
 import { ChevronDown, Eraser, GripVertical, MessageSquarePlus, Plus } from "lucide-react";
@@ -59,7 +58,7 @@ import { CodeBlock } from "./CodeBlock";
 import { Footnote, FootnoteRef, collectFootnotes, setFootnoteNotes } from "./Footnotes";
 import { ImageBlock } from "./ImageBlock";
 import { InlineMath } from "./InlineMath";
-import { MarkdownInputRules, markdownPasteHandler } from "./MarkdownInput";
+import { MarkdownInputRules, markdownPasteHandler, pasteMarkdown } from "./MarkdownInput";
 import { NumberedListBlock } from "./NumberedList";
 import { Kbd, Sub, Sup } from "./marks";
 import { GroupedSlashMenu, slashItems } from "./SlashMenu";
@@ -420,15 +419,10 @@ export function BlockEditor({
     [docKey],
   );
 
-  // BlockNote pastes Markdown through its own remark HTML, which turns footnotes into plain links
-  // (they open a new tab, back-links read "↩2"). Use our GFM import instead, the same one docs load with.
+  // BlockNote's defaultPasteHandler (our handler's fallback) still calls editor.pasteMarkdown, whose
+  // remark HTML turns footnotes into links that open a new tab; send it through our importer too.
   useEffect(() => {
-    editor.pasteMarkdown = (md: string) => {
-      const { title, blocks } = markdownToBlocks(md);
-      const bn = blocks.length ? coreBlocksToBn(blocks) : [];
-      if (title) bn.unshift({ type: "heading", props: { level: 1 }, content: title });
-      editor.pasteHTML(editor.blocksToFullHTML(bn), true);
-    };
+    editor.pasteMarkdown = (md: string) => pasteMarkdown(editor, md, coreBlocksToBn);
   }, [editor]);
 
   // Footnote numbers and texts, shared by refs and notes; recomputed whenever the doc changes.
