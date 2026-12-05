@@ -28,6 +28,13 @@ jobs:
       - run: bun run lint
       - run: bun run build # also type-checks packages/core and web
       - run: bun --filter artifact-server-worker typecheck
+      # The server integration tests talk to a running Worker on :8787.
+      - run: bun run db:migrate
+      - run: |
+          printf 'ARTIFACT_TOKEN=dev-token\nLOCAL_DEV=1\n' > .dev.vars
+          bun run dev > wrangler.log 2>&1 < /dev/null &
+          for i in $(seq 60); do curl -sf http://localhost:8787/api/health > /dev/null && break; sleep 1; done
+          curl -sf http://localhost:8787/api/health > /dev/null || { cat wrangler.log; exit 1; }
       - run: bun run test
 
   # A merged pull request reaches this as a push to main.
