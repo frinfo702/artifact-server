@@ -218,8 +218,9 @@ describe("block constructs", () => {
 });
 
 describe("pasting markdown into the editor", () => {
+  const content = (md: string) => markdownToBlocks(md).blocks[0].content;
+
   it("reads prices as text and real math as math", () => {
-    const content = (md: string) => markdownToBlocks(md).blocks[0].content;
     expect(content("costs $5 and $10 total")).toEqual([
       { type: "text", text: "costs $5 and $10 total" },
     ]);
@@ -229,6 +230,19 @@ describe("pasting markdown into the editor", () => {
       { type: "math", latex: "E = mc^2" },
       { type: "text", text: " and " },
       { type: "math", latex: "x" },
+    ]);
+  });
+
+  it("keeps price ranges as text, as the typing rule sees them", () => {
+    // The editor's inline-math rule passes `$…$` plus the character typed after it.
+    expect(content("range $5-$10 and ratio $20/$30")).toEqual([
+      { type: "text", text: "range $5-$10 and ratio $20/$30" },
+    ]);
+    expect(inlineMarkdownToNodes("$5-$1")).toEqual([{ type: "text", text: "$5-$1" }]);
+    expect(inlineMarkdownToNodes("$20/$3")).toEqual([{ type: "text", text: "$20/$3" }]);
+    expect(inlineMarkdownToNodes("$x^2$.")).toEqual([
+      { type: "math", latex: "x^2" },
+      { type: "text", text: "." },
     ]);
   });
 

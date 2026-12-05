@@ -1,50 +1,93 @@
-import { inlineMarkdownToNodes, markdownToBlocks } from "@artifact/core";
+import {
+  type Block,
+  type InlineNode,
+  inlineMarkdownToNodes,
+  isTableContent,
+  markdownToBlocks,
+} from "@artifact/core";
 import {
   type BlockNoteEditor,
   type BlockNoteEditorOptions,
   createExtension,
 } from "@blocknote/core";
 import { InputRule, inputRules } from "@tiptap/pm/inputrules";
+import { collectFootnotes } from "./Footnotes";
 
 // Markdown typed or pasted into the editor goes through the same importer as a document upload
 // (packages/core/src/markdown.ts), so math and GFM alerts come out the same as on import.
 // BlockNote's own Markdown parser knows neither.
 
 type PasteHandler = NonNullable<BlockNoteEditorOptions<any, any, any>["pasteHandler"]>;
+type ToBn = (blocks: Block[]) => any[];
 
-/** Paste parsed blocks at the selection, the way BlockNote pastes its own Markdown. */
-function pasteMarkdown(
-  editor: BlockNoteEditor<any, any, any>,
-  md: string,
-  toBn: (b: any) => any[],
-) {
-  editor.pasteHTML(
-    editor.blocksToFullHTML(toBn(markdownToBlocks(md, { title: false }).blocks)),
-    true,
-  );
+/** Renames pasted footnote labels the doc already uses (`1` → `1-2`), refs and notes together. */
+function renameTakenFootnotes(blocks: Block[], taken: Set<string>) {
+  const inline = (b: Block): InlineNode[] =>
+    isTableContent(b.content) ? b.content.rows.flatMap((r) => r.cells.flat()) : b.content;
+  const pasted = new Set<string>();
+  for (const b of blocks) {
+    if (b.type === "footnote") pasted.add(String(b.props.label));
+    for (const n of inline(b)) if (n.type === "footnoteRef") pasted.add(n.label);
+  }
+  const to = new Map<string, string>();
+  for (const l of pasted) {
+    if (!taken.has(l)) continue;
+    let i = 2;
+    while (taken.has(`${l}-${i}`) || pasted.has(`${l}-${i}`)) i++;
+    to.set(l, `${l}-${i}`);
+    taken.add(`${l}-${i}`);
+  }
+  for (const b of blocks) {
+    if (b.type === "footnote" && to.has(String(b.props.label)))
+      b.props.label = to.get(String(b.props.label));
+    for (const n of inline(b)) if (n.type === "footnoteRef") n.label = to.get(n.label) ?? n.label;
+  }
 }
 
-// Plain text that came with HTML is still read as our Markdown when it has an alert or a `$$`
-// line, which only Markdown source has. Inline `$` isn't a signal: copied web text has prices.
-const OUR_SYNTAX = /(^|\n) {0,3}> {0,3}\[!\w+\]|(^|\n) {0,3}\$\$/;
+/** Paste Markdown at the selection through the core importer: the app's only Markdown paste path. */
+export function pasteMarkdown(editor: BlockNoteEditor<any, any, any>, md: string, toBn: ToBn) {
+  const { blocks } = markdownToBlocks(md, { title: false });
+  renameTakenFootnotes(blocks, new Set(collectFootnotes(editor.document).keys()));
+  editor.pasteHTML(editor.blocksToFullHTML(toBn(blocks)), true);
+}
 
-export function markdownPasteHandler(toBn: (blocks: any) => any[]): PasteHandler {
+// Plain text that came with HTML is still read as our Markdown when it has an alert, a `$$` line
+// or a footnote definition, which only Markdown source has. Inline `$` isn't a signal: copied web
+// text has prices.
+const OUR_SYNTAX = /(^|\n) {0,3}> {0,3}\[!\w+\]|(^|\n) {0,3}\$\$|(^|\n) {0,3}\[\^[^\]\s]+\]:/;
+
+/** VS Code's clipboard language, e.g. "markdown"; undefined when it isn't VS Code's. */
+function vscodeMode(data: DataTransfer): string | undefined {
+  try {
+    return JSON.parse(data.getData("vscode-editor-data")).mode;
+  } catch {
+    return undefined;
+  }
+}
+
+export function markdownPasteHandler(toBn: ToBn): PasteHandler {
   return ({ event, editor, defaultPasteHandler }) => {
     const data = event.clipboardData;
     if (!data) return defaultPasteHandler();
     const types = data.types;
     const inCode = editor.getTextCursorPosition().block.type === "codeBlock";
-    // BlockNote's own clipboard, files, VS Code and code blocks keep the default handling.
+    const vscode = types.includes("vscode-editor-data");
+    // BlockNote's own clipboard, files, code blocks and VS Code code (not Markdown) keep the default.
     if (
       inCode ||
       types.includes("blocknote/html") ||
       types.includes("Files") ||
-      types.includes("vscode-editor-data")
+      (vscode && vscodeMode(data) !== "markdown")
     )
       return defaultPasteHandler();
     const md = data.getData("text/markdown") || data.getData("text/plain");
     if (!md) return defaultPasteHandler();
-    if (types.includes("text/html") && !types.includes("text/markdown") && !OUR_SYNTAX.test(md))
+    if (
+      !vscode &&
+      types.includes("text/html") &&
+      !types.includes("text/markdown") &&
+      !OUR_SYNTAX.test(md)
+    )
       return defaultPasteHandler();
     pasteMarkdown(editor, md, toBn);
     return true;
@@ -73,14 +116,20 @@ export const MarkdownInputRules = createExtension({
   prosemirrorPlugins: [
     inputRules({
       rules: [
-        // Closing `$` of `$E = mc^2$` makes an inline equation; the importer decides what counts.
-        new InputRule(/(?<![\\$])\$[^\s$](?:[^$]*[^\s$])?\$$/, (state, match, start, end) => {
-          const math = state.schema.nodes.math;
-          const nodes = inlineMarkdownToNodes(match[0]);
-          const n = nodes[0];
-          if (!math || nodes.length !== 1 || n.type !== "math") return null;
-          return state.tr.replaceWith(start, end, math.create({ latex: n.latex }));
-        }),
+        // The character typed after `$E = mc^2$` makes it an inline equation. Waiting for it lets
+        // the importer see what follows, so "$5-$10" (digit after the `$`) stays text.
+        new InputRule(
+          /(?<![\\$])\$[^\s$](?:[^$]*[^\s$])?\$([^$])$/,
+          (state, match, start, end) => {
+            const math = state.schema.nodes.math;
+            const [n, ...rest] = inlineMarkdownToNodes(match[0]);
+            if (!math || n?.type !== "math" || rest.some((r) => r.type !== "text")) return null;
+            return state.tr
+              .replaceWith(start, end, math.create({ latex: n.latex }))
+              .insertText(match[1]);
+          },
+          { inCodeMark: false },
+        ),
       ],
     }),
   ],
