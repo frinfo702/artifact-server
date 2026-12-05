@@ -488,6 +488,37 @@ body {
   line-height: 1 !important;
 }
 
+/* Tooltips. shadcn's bg-primary/fill-primary and tw-animate-css classes never get
+   generated here (no @theme mapping, no plugin), so color and motion live here. */
+[data-slot="tooltip-content"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  transform-origin: var(--radix-tooltip-content-transform-origin);
+  transition: opacity 125ms var(--ease-out);
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="tooltip-content"] {
+    transition-property: opacity, transform;
+  }
+}
+@starting-style {
+  [data-slot="tooltip-content"] {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+/* Moving along the toolbar: the next tooltip just appears. */
+[data-slot="tooltip-content"][data-state="instant-open"] {
+  transition: none;
+}
+[data-slot="tooltip-content"] > span:has(> svg) {
+  display: none;
+}
+/* Shortcut line ("⌘+B") under the name. */
+[data-slot="tooltip-content"] > span + span {
+  opacity: 0.55;
+}
+
 /* Harmonized dropdown / suggestion popovers */
 .bn-shadcn .bn-menu-dropdown,
 .bn-shadcn .bn-select,

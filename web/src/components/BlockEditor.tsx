@@ -36,7 +36,8 @@ import {
   useExtension,
   useExtensionState,
 } from "@blocknote/react";
-import { BlockNoteView } from "@blocknote/shadcn";
+import { BlockNoteView, ShadCNDefaultComponents } from "@blocknote/shadcn";
+import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import {
   type Block as CoreBlock,
   type BlockContent,
@@ -239,6 +240,24 @@ export function bnBlocksToTreeInput(bnBlocks: any[]): TreeInputNode[] {
     };
   });
 }
+
+// shadcn wraps every Tooltip in its own delay-0 Provider, so the toolbar's shared
+// Provider never groups them. Use the bare Root and set the delays on the shared one:
+// the first tooltip waits, the next ones open at once. The arrow is hidden in CSS,
+// so sideOffset keeps the tooltip off the toolbar.
+const { TooltipContent } = ShadCNDefaultComponents.Tooltip;
+const shadCNComponents = {
+  Tooltip: {
+    ...ShadCNDefaultComponents.Tooltip,
+    Tooltip: (props: TooltipPrimitive.TooltipProps) => <TooltipPrimitive.Root {...props} />,
+    TooltipProvider: (props: TooltipPrimitive.TooltipProviderProps) => (
+      <TooltipPrimitive.Provider {...props} delayDuration={500} skipDelayDuration={300} />
+    ),
+    TooltipContent: (props: React.ComponentProps<typeof TooltipContent>) => (
+      <TooltipContent sideOffset={6} {...props} />
+    ),
+  },
+};
 
 function ClearFormattingButton() {
   const editor = useBlockNoteEditor();
@@ -626,6 +645,7 @@ export function BlockEditor({
           editor={editor}
           editable={editable}
           theme="light"
+          shadCNComponents={shadCNComponents}
           formattingToolbar={false}
           sideMenu={false}
           tableHandles={false}
