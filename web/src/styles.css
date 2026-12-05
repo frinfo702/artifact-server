@@ -647,7 +647,7 @@ body {
    lives on the surviving .bn-block where it can transition; nested blocks keep full ink. */
 .bn-block:has(> .bn-block-content[data-content-type="checkListItem"]) { transition: color 150ms ease; }
 .bn-block:has(> .bn-block-content[data-content-type="checkListItem"][data-checked="true"]) { color: var(--ink-muted); }
-.bn-block:has(> .bn-block-content[data-content-type="checkListItem"][data-checked="true"]) > .bn-block-group { color: var(--ink); }
+.bn-block:has(> .bn-block-content[data-content-type="checkListItem"]) > .bn-block-group { color: var(--ink); }
 .bn-block-content[data-content-type="checkListItem"][data-checked="true"] .bn-inline-content { text-decoration: none; }
 /* Read mode: no placeholder text in empty blocks. */
 .bn-editor[contenteditable="false"] .bn-inline-content::before { content: none !important; }
