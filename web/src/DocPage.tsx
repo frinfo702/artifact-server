@@ -9,7 +9,8 @@ import {
   inlinePlainText,
   orderedBlocks,
 } from "@artifact/core";
-import { ArrowLeft, History, MessageSquare } from "lucide-react";
+import * as Popover from "@radix-ui/react-popover";
+import { ArrowLeft, History, Menu, MessageSquare } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type BacklinkItem, type DesignReadResult, type DocReadResult, api } from "./api";
 import { BlockEditor } from "./components/BlockEditor";
@@ -20,9 +21,13 @@ import { ShareModal } from "./components/ShareModal";
 import { navigate, onLinkClick } from "./router";
 import { DocSyncClient, type PeerPresence } from "./sync-client";
 
-// Comments get a margin only when the whole row fits: px-14 padding on both sides, the w-48
-// outline, gap-10, the 720px column, then the comment margin. Narrower pages show them inline.
-const MARGIN_LAYOUT_MIN = 56 * 2 + 192 + 40 + 720 + MARGIN_GAP + MARGIN_WIDTH;
+// Comments get a margin only when the whole row fits: px-14 padding on both sides, the 720px
+// column, then the comment margin. Narrower pages show them inline. The outline and the side
+// panes float over the page, so they never take room from this row.
+const MARGIN_LAYOUT_MIN = 56 * 2 + 720 + MARGIN_GAP + MARGIN_WIDTH;
+// An open side pane (340px, inset 8px) covers the margin unless the centered row clears it.
+// Below this, threads open inline while a pane is open.
+const PANE_CLEAR_MIN = MARGIN_LAYOUT_MIN + 2 * (340 + 8);
 /** Set when the history pane picks a version. The page remounts per version; the new one reads
  *  this to reopen the pane and focus the picked row. */
 let fromHistoryPane = false;
@@ -75,7 +80,12 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
   const [pageEl, setPageEl] = useState<HTMLDivElement | null>(null);
   const [columnEl, setColumnEl] = useState<HTMLElement | null>(null);
   const wide = useWideEnough(scrollEl, MARGIN_LAYOUT_MIN);
+  const clearOfPane = useWideEnough(scrollEl, PANE_CLEAR_MIN);
   const [highlightedBlockId, setHighlightedBlockId] = useState<string | null>(null);
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  // The pane stays mounted after closing so it can slide out with its content.
+  const lastDrawer = useRef<"comments" | "history">("comments");
+  if (drawer) lastDrawer.current = drawer;
 
   const syncRef = useRef<DocSyncClient | null>(null);
 
@@ -223,6 +233,8 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
         .filter((h) => h.text.trim().length > 0),
     [blocks],
   );
+  // Indent from the doc's shallowest heading, so H1-sectioned and H2-sectioned docs both nest.
+  const topHeadingLevel = Math.min(...headings.map((h) => h.level));
 
   const focusBlock = useCallback((blockId: string) => {
     setHighlightedBlockId(blockId);
@@ -346,34 +358,50 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
               title={title}
               blocks={kind === "doc" ? blocks : undefined}
               share={share}
-              ownerName={me.name}
+              owner={me}
               onShareChange={setShare}
             />
           )}
         </div>
       </header>
 
-      {/* Main body + optional right drawer */}
-      <div className="flex flex-1 overflow-hidden">
-        <div ref={setScrollEl} className="flex-1 overflow-y-auto">
-          {kind === "doc" ? (
-            <div
-              ref={setPageEl}
-              className="relative mx-auto flex max-w-6xl gap-10 px-12 sm:px-14 py-12"
-              style={wide ? { maxWidth: MARGIN_LAYOUT_MIN } : undefined}
-            >
-              {/* Left Outline & Backlinks */}
-              <aside className="no-print hidden lg:block w-48 shrink-0 sticky top-12 self-start space-y-6">
+      {/* Main body. The outline and the side panes float over it, so the doc never moves.
+          overflow-clip, not hidden: nothing may scroll this box, not even scrollIntoView
+          reaching for a row in the closed (off-screen) pane. */}
+      <div className="relative flex-1 overflow-clip">
+        {kind === "doc" && (headings.length > 0 || backlinks.length > 0) && (
+          <Popover.Root open={outlineOpen} onOpenChange={setOutlineOpen}>
+            <Popover.Trigger asChild>
+              <button
+                type="button"
+                aria-label="Contents"
+                title="Contents"
+                className="comment-press no-print absolute top-3 left-3 z-10 inline-flex size-8 items-center justify-center rounded-lg border border-black/8 bg-white/90 text-neutral-500 shadow-[0_1px_2px_rgba(0,0,0,0.06),0_4px_12px_rgba(0,0,0,0.06)] backdrop-blur hover:text-neutral-900 data-[state=open]:bg-neutral-100 data-[state=open]:text-neutral-900 cursor-pointer"
+              >
+                <Menu className="size-4" />
+              </button>
+            </Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Content
+                align="start"
+                sideOffset={6}
+                className="float-pop no-print z-50 max-h-[70vh] w-64 space-y-6 overflow-y-auto rounded-xl border border-black/8 bg-white p-2 shadow-[0_12px_32px_rgba(0,0,0,0.12),0_2px_6px_rgba(0,0,0,0.06)]"
+              >
                 {headings.length > 0 && (
-                  <nav className="space-y-1.5" aria-label="Contents">
-                    <div className="text-[11px] font-medium text-neutral-400">Contents</div>
+                  <nav className="space-y-0.5" aria-label="Contents">
+                    <div className="px-2 pb-1 text-[11px] font-medium text-neutral-400">
+                      Contents
+                    </div>
                     {headings.map((h) => (
                       <button
                         key={h.id}
                         type="button"
-                        onClick={() => focusBlock(h.id)}
-                        style={{ paddingLeft: `${Math.max(0, h.level - 1) * 10}px` }}
-                        className="block w-full truncate text-left text-xs text-neutral-500 hover:text-neutral-900 cursor-pointer"
+                        onClick={() => {
+                          setOutlineOpen(false);
+                          focusBlock(h.id);
+                        }}
+                        style={{ paddingLeft: 8 + (h.level - topHeadingLevel) * 12 }}
+                        className="block w-full truncate rounded-md py-1 pr-2 text-left text-[13px] text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 cursor-pointer"
                       >
                         {h.text}
                       </button>
@@ -382,8 +410,8 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
                 )}
 
                 {backlinks.length > 0 && (
-                  <div className="space-y-1.5">
-                    <div className="text-[11px] font-medium text-neutral-400">
+                  <div className="space-y-0.5">
+                    <div className="px-2 pb-1 text-[11px] font-medium text-neutral-400">
                       Backlinks ({backlinks.length})
                     </div>
                     {backlinks.map((bl) => (
@@ -391,15 +419,25 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
                         key={bl.artifact_id}
                         href={`/a/${bl.artifact_id}`}
                         onClick={onLinkClick}
-                        className="block truncate text-xs text-neutral-600 underline decoration-black/20 underline-offset-2 hover:text-neutral-900"
+                        className="block truncate rounded-md px-2 py-1 text-[13px] text-neutral-600 underline decoration-black/20 underline-offset-2 hover:bg-neutral-100 hover:text-neutral-900"
                       >
                         @{bl.title}
                       </a>
                     ))}
                   </div>
                 )}
-              </aside>
+              </Popover.Content>
+            </Popover.Portal>
+          </Popover.Root>
+        )}
 
+        <div ref={setScrollEl} className="h-full overflow-y-auto">
+          {kind === "doc" ? (
+            <div
+              ref={setPageEl}
+              className="relative mx-auto flex max-w-6xl gap-10 px-12 sm:px-14 py-12"
+              style={wide ? { maxWidth: MARGIN_LAYOUT_MIN } : undefined}
+            >
               {/* Center Document Column */}
               <main ref={setColumnEl} className="mx-auto w-full max-w-[720px]">
                 {canEdit ? (
@@ -444,7 +482,7 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
               {wide && <div className="shrink-0" style={{ width: MARGIN_WIDTH }} />}
 
               <CommentLayer
-                mode={wide ? "margin" : "inline"}
+                mode={wide && (!drawer || clearOfPane) ? "margin" : "inline"}
                 container={pageEl}
                 column={columnEl}
                 comments={comments}
@@ -491,54 +529,58 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
           )}
         </div>
 
-        {drawer === "comments" && kind === "doc" && (
-          <CommentsPane
-            comments={commentsInDocOrder}
-            active={activeComment}
-            canResolve={canResolve}
-            onJump={(c) => {
-              setPendingAnchor(null);
-              if (c.status === "open") {
-                setActiveComment(c.id);
-              } else {
-                // Resolved threads have no card in the doc; show where they were, as the outline does.
-                setActiveComment(null);
-                focusBlock(c.anchor.block_id);
-              }
-            }}
-            onSetStatus={async (cid, status) => {
-              await api.resolveComment(artifactId, cid, status);
-              if (status === "resolved") setActiveComment((a) => (a === cid ? null : a));
-              setComments((prev) => prev.map((c) => (c.id === cid ? { ...c, status } : c)));
-            }}
-            onClose={() => setDrawer(null)}
-          />
-        )}
-
-        {drawer === "history" && kind === "doc" && !isShare && (
-          <HistoryDrawer
-            checkpoints={checkpoints}
-            activeCheckpointId={checkpoint}
-            focusSelected={openedFromHistory}
-            onSelectCheckpoint={(cpId) => {
-              // Same URL means no remount, and nothing would clear the flag.
-              if (cpId === checkpoint) return;
-              fromHistoryPane = true;
-              // Stepping between versions replaces the entry, so Back leaves history in one step.
-              navigate(cpId ? `/a/${artifactId}/v/${cpId}` : `/a/${artifactId}`, {
-                replace: Boolean(checkpoint),
-              });
-            }}
-            onSavePinned={async (message) => {
-              const cp = await api.commitCheckpoint(artifactId, message);
-              setCheckpoints((prev) => (prev.some((c) => c.id === cp.id) ? prev : [cp, ...prev]));
-            }}
-            onRestore={async (cpId) => {
-              await api.restoreCheckpoint(artifactId, cpId);
-              navigate(`/a/${artifactId}`);
-            }}
-            onClose={() => setDrawer(null)}
-          />
+        {kind === "doc" && (
+          <div className="side-pane no-print" data-open={drawer ? "" : undefined} inert={!drawer}>
+            {lastDrawer.current === "comments" ? (
+              <CommentsPane
+                comments={commentsInDocOrder}
+                active={activeComment}
+                canResolve={canResolve}
+                onJump={(c) => {
+                  setPendingAnchor(null);
+                  if (c.status === "open") {
+                    setActiveComment(c.id);
+                  } else {
+                    // Resolved threads have no card in the doc; show where they were, as the outline does.
+                    setActiveComment(null);
+                    focusBlock(c.anchor.block_id);
+                  }
+                }}
+                onSetStatus={async (cid, status) => {
+                  await api.resolveComment(artifactId, cid, status);
+                  if (status === "resolved") setActiveComment((a) => (a === cid ? null : a));
+                  setComments((prev) => prev.map((c) => (c.id === cid ? { ...c, status } : c)));
+                }}
+                onClose={() => setDrawer(null)}
+              />
+            ) : (
+              <HistoryDrawer
+                checkpoints={checkpoints}
+                activeCheckpointId={checkpoint}
+                focusSelected={openedFromHistory}
+                onSelectCheckpoint={(cpId) => {
+                  // Same URL means no remount, and nothing would clear the flag.
+                  if (cpId === checkpoint) return;
+                  fromHistoryPane = true;
+                  // Stepping between versions replaces the entry, so Back leaves history in one step.
+                  navigate(cpId ? `/a/${artifactId}/v/${cpId}` : `/a/${artifactId}`, {
+                    replace: Boolean(checkpoint),
+                  });
+                }}
+                onSavePinned={async (message) => {
+                  const cp = await api.commitCheckpoint(artifactId, message);
+                  setCheckpoints((prev) =>
+                    prev.some((c) => c.id === cp.id) ? prev : [cp, ...prev],
+                  );
+                }}
+                onRestore={async (cpId) => {
+                  await api.restoreCheckpoint(artifactId, cpId);
+                  navigate(`/a/${artifactId}`);
+                }}
+                onClose={() => setDrawer(null)}
+              />
+            )}
+          </div>
         )}
       </div>
     </div>

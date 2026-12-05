@@ -1040,20 +1040,56 @@ body {
 @keyframes comment-enter-pop { from { opacity: 0; transform: scale(0.96); } }
 .comment-enter-side { animation: comment-enter-side 200ms var(--ease-out); }
 .comment-enter-pop { animation: comment-enter-pop 160ms var(--ease-out); }
-.comment-press { transition: transform 120ms var(--ease-out), background-color 150ms ease-out, color 150ms ease-out; }
+.comment-press { transition: transform 120ms var(--ease-out), background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out; }
 .comment-press:active:not(:disabled) { transform: scale(0.94); }
 @media (prefers-reduced-motion: reduce) {
   .comment-slot[data-ready] { transition: none; }
   .comment-enter-side, .comment-enter-pop { animation-name: none; }
 }
 
-/* Side panes (CommentsPane, HistoryDrawer). The column appears with the layout; only its
-   content eases in, so the doc's reflow isn't chased by a sliding panel. */
-@keyframes pane-in { from { opacity: 0; transform: translateX(8px); } }
+/* The comment layer only holds absolutely placed cards. Keep it out of the page's flex row, or
+   it adds a gap that narrows the doc column. Pinned to the page's corner, card coordinates
+   (measured from the page) are unchanged. */
+.comment-layer { position: absolute; top: 0; left: 0; }
+
+/* Side panes (CommentsPane, HistoryDrawer) float over the page, so opening one never moves the
+   doc. The pane stays mounted and slides in and out. */
+.side-pane {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  bottom: 8px;
+  z-index: 10;
+  display: flex;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: #fff;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0, 0, 0, 0.06);
+  opacity: 0;
+  transform: translateX(calc(100% + 16px));
+  visibility: hidden;
+  transition: transform 180ms var(--ease-out), opacity 180ms ease-out, visibility 0s 180ms;
+}
+.side-pane[data-open] {
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+  transition: transform 260ms var(--ease-out), opacity 200ms ease-out, visibility 0s;
+}
+.side-pane > aside { border-left: 0; }
 @keyframes pane-fade { from { opacity: 0; } }
-.pane-body { animation: pane-in 200ms var(--ease-out); }
+
+/* Popovers anchored to a button (outline, Share): grow from the trigger, shrink back faster. */
+.float-pop { transform-origin: var(--radix-popover-content-transform-origin); }
+.float-pop[data-state="open"] { animation: float-pop-in 160ms var(--ease-out); }
+.float-pop[data-state="closed"] { animation: float-pop-out 120ms ease-out forwards; }
+@keyframes float-pop-in { from { opacity: 0; transform: scale(0.96) translateY(-4px); } }
+@keyframes float-pop-out { to { opacity: 0; transform: scale(0.98); } }
+
 @media (prefers-reduced-motion: reduce) {
-  .pane-body { animation-name: pane-fade; }
+  .side-pane, .side-pane[data-open] { transform: none; }
+  .float-pop[data-state] { animation-name: none; }
 }
 
 .comments-pane-row { transition: background-color 150ms ease; }

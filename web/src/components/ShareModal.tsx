@@ -1,4 +1,5 @@
 import {
+  type Actor,
   type Block,
   type ShareConfig,
   type ShareMode,
@@ -19,15 +20,16 @@ import {
   RefreshCw,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { api } from "../api";
+import { Avatar } from "./Comments";
 
 interface ShareModalProps {
   artifactId: string;
   title: string;
   blocks?: Block[];
   share: ShareConfig;
-  ownerName: string;
+  owner: Actor;
   onShareChange: (next: ShareConfig) => void;
 }
 
@@ -36,7 +38,7 @@ export function ShareModal({
   title,
   blocks,
   share,
-  ownerName,
+  owner,
   onShareChange,
 }: ShareModalProps) {
   const [open, setOpen] = useState(false);
@@ -91,7 +93,7 @@ export function ShareModal({
       <Popover.Trigger asChild>
         <button
           type="button"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-black/10 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-800 hover:bg-neutral-50 transition-colors cursor-pointer"
+          className="comment-press inline-flex items-center gap-1.5 rounded-lg border border-black/10 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-800 hover:bg-neutral-50 data-[state=open]:bg-neutral-100 data-[state=open]:text-neutral-900 cursor-pointer"
         >
           {share.mode === "link" ? (
             <Globe className="size-3.5 text-emerald-600" />
@@ -105,31 +107,31 @@ export function ShareModal({
         <Popover.Content
           align="end"
           sideOffset={8}
-          className="no-print z-50 w-[370px] rounded-2xl border border-white/10 bg-[#232326] p-4 text-neutral-100 shadow-2xl"
+          className="float-pop no-print z-50 w-[370px] rounded-xl border border-black/8 bg-white p-4 text-neutral-900 shadow-[0_16px_40px_rgba(0,0,0,0.12),0_2px_8px_rgba(0,0,0,0.06)]"
         >
           <div className="mb-3 flex items-center justify-between gap-2">
-            <span className="truncate text-sm font-semibold">{title}</span>
+            <span className="truncate text-[13px] font-semibold text-neutral-900">{title}</span>
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="rounded-md p-1 text-neutral-400 hover:bg-white/10 hover:text-white cursor-pointer"
+              className="comment-press rounded-md p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 cursor-pointer"
               aria-label="Close"
             >
-              <X className="size-4" />
+              <X className="size-3.5" />
             </button>
           </div>
 
           <Tabs.Root defaultValue="share">
-            <Tabs.List className="mb-4 grid grid-cols-2 rounded-xl bg-white/8 p-1">
+            <Tabs.List className="mb-4 flex gap-0.5 rounded-lg bg-neutral-100 p-0.5 text-xs">
               <Tabs.Trigger
                 value="share"
-                className="rounded-lg py-1.5 text-xs font-medium text-neutral-400 data-[state=active]:bg-white/15 data-[state=active]:text-white cursor-pointer"
+                className="comment-press flex-1 rounded-md px-2.5 py-1 font-medium text-neutral-500 hover:text-neutral-800 data-[state=active]:bg-white data-[state=active]:text-neutral-900 data-[state=active]:shadow-[0_1px_2px_rgba(0,0,0,0.08)] cursor-pointer"
               >
                 Share
               </Tabs.Trigger>
               <Tabs.Trigger
                 value="export"
-                className="rounded-lg py-1.5 text-xs font-medium text-neutral-400 data-[state=active]:bg-white/15 data-[state=active]:text-white cursor-pointer"
+                className="comment-press flex-1 rounded-md px-2.5 py-1 font-medium text-neutral-500 hover:text-neutral-800 data-[state=active]:bg-white data-[state=active]:text-neutral-900 data-[state=active]:shadow-[0_1px_2px_rgba(0,0,0,0.08)] cursor-pointer"
               >
                 Export
               </Tabs.Trigger>
@@ -137,30 +139,28 @@ export function ShareModal({
 
             <Tabs.Content value="share" className="space-y-4">
               <div>
-                <div className="mb-2 text-[11px] font-medium text-neutral-400">
+                <div className="mb-2 text-[11px] font-medium text-neutral-500">
                   People with access
                 </div>
-                <div className="flex items-center justify-between rounded-xl bg-white/5 px-3 py-2">
+                <div className="flex items-center justify-between rounded-lg bg-neutral-50 px-3 py-2">
                   <div className="flex items-center gap-2.5">
-                    <span className="flex size-7 items-center justify-center rounded-full bg-rose-500 text-xs font-semibold text-white">
-                      {ownerName.slice(0, 1).toUpperCase()}
-                    </span>
+                    <Avatar actor={owner} size={28} />
                     <div>
-                      <div className="text-xs font-medium text-white">{ownerName} (you)</div>
-                      <div className="text-[11px] text-neutral-400">Cloudflare Access / Token</div>
+                      <div className="text-xs font-medium text-neutral-900">{owner.name} (you)</div>
+                      <div className="text-[11px] text-neutral-500">Cloudflare Access / Token</div>
                     </div>
                   </div>
-                  <span className="text-xs text-neutral-400">Owner</span>
+                  <span className="text-xs text-neutral-500">Owner</span>
                 </div>
               </div>
 
               <div>
-                <div className="mb-2 text-[11px] font-medium text-neutral-400">General access</div>
-                <div className="space-y-2 rounded-xl border border-white/10 bg-white/5 p-3">
+                <div className="mb-2 text-[11px] font-medium text-neutral-500">General access</div>
+                <div className="space-y-2 rounded-lg border border-black/8 p-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs font-medium">
                       {share.mode === "link" ? (
-                        <Globe className="size-4 text-emerald-400" />
+                        <Globe className="size-4 text-emerald-600" />
                       ) : (
                         <Lock className="size-4 text-neutral-400" />
                       )}
@@ -168,7 +168,7 @@ export function ShareModal({
                         disabled={busy}
                         value={share.mode}
                         onChange={(e) => update(e.target.value as ShareMode, share.role)}
-                        className="rounded-md bg-[#2f2f34] px-2 py-1 text-xs text-white outline-none cursor-pointer"
+                        className="rounded-md border border-black/10 bg-white px-2 py-1 text-xs text-neutral-800 outline-none focus:border-black/30 cursor-pointer"
                       >
                         <option value="private">Only you</option>
                         <option value="link">Anyone with the link</option>
@@ -180,7 +180,7 @@ export function ShareModal({
                         disabled={busy}
                         value={share.role}
                         onChange={(e) => update("link", e.target.value as ShareRole)}
-                        className="rounded-md bg-[#2f2f34] px-2 py-1 text-xs text-white outline-none cursor-pointer"
+                        className="rounded-md border border-black/10 bg-white px-2 py-1 text-xs text-neutral-800 outline-none focus:border-black/30 cursor-pointer"
                       >
                         <option value="view">Can view</option>
                         <option value="comment">Can comment</option>
@@ -189,7 +189,7 @@ export function ShareModal({
                     )}
                   </div>
 
-                  <p className="text-[11px] leading-relaxed text-neutral-400">
+                  <p className="text-[11px] leading-relaxed text-neutral-500">
                     {share.mode === "private"
                       ? "Only the owner and CLI / MCP token holders can access this document."
                       : share.role === "view"
@@ -207,7 +207,7 @@ export function ShareModal({
                     type="button"
                     disabled={busy}
                     onClick={() => update("link", share.role, true)}
-                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] text-neutral-400 hover:bg-white/10 hover:text-white cursor-pointer"
+                    className="comment-press inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 cursor-pointer"
                   >
                     <RefreshCw className="size-3" />
                     Reset link
@@ -219,32 +219,56 @@ export function ShareModal({
                   type="button"
                   disabled={busy}
                   onClick={copyLink}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-medium text-neutral-900 hover:bg-neutral-200 cursor-pointer"
+                  className="comment-press rounded-lg bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-700 disabled:opacity-40 cursor-pointer"
                 >
-                  {copied ? (
-                    <Check className="size-3.5 text-emerald-600" />
-                  ) : (
-                    <Link2 className="size-3.5" />
-                  )}
-                  {copied ? "Copied!" : share.mode === "link" ? "Copy link" : "Create & copy link"}
+                  <CopySwap
+                    copied={copied}
+                    idle={
+                      <>
+                        <Link2 className="size-3.5" />
+                        {share.mode === "link" ? "Copy link" : "Create & copy link"}
+                      </>
+                    }
+                    done={
+                      <>
+                        <Check className="size-3.5 text-emerald-400" />
+                        Copied!
+                      </>
+                    }
+                  />
                 </button>
               </div>
             </Tabs.Content>
 
             <Tabs.Content value="export" className="space-y-3">
-              <div className="rounded-xl border border-white/10 bg-white/5 p-3">
-                <div className="mb-1 text-xs font-medium text-white">Sending this to someone?</div>
-                <p className="mb-2.5 text-[11px] text-neutral-400">
+              <div className="rounded-lg border border-black/8 p-3">
+                <div className="mb-1 text-xs font-medium text-neutral-900">
+                  Sending this to someone?
+                </div>
+                <p className="mb-2.5 text-[11px] text-neutral-500">
                   Unlike a file, a link always shows the latest version.
                 </p>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={copyLink}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/25 cursor-pointer"
+                  className="comment-press rounded-lg border border-black/10 bg-white px-3 py-1.5 text-xs font-medium text-neutral-800 hover:bg-neutral-50 disabled:opacity-40 cursor-pointer"
                 >
-                  {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-                  {copied ? "Copied!" : "Copy public link"}
+                  <CopySwap
+                    copied={copied}
+                    idle={
+                      <>
+                        <Copy className="size-3.5" />
+                        Copy public link
+                      </>
+                    }
+                    done={
+                      <>
+                        <Check className="size-3.5 text-emerald-600" />
+                        Copied!
+                      </>
+                    }
+                  />
                 </button>
               </div>
 
@@ -253,13 +277,13 @@ export function ShareModal({
                   <button
                     type="button"
                     onClick={downloadMarkdown}
-                    className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left hover:bg-white/10 cursor-pointer"
+                    className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-neutral-100 cursor-pointer"
                   >
                     <div className="flex items-center gap-2.5">
-                      <FileText className="size-4 text-sky-400" />
+                      <FileText className="size-4 text-sky-600" />
                       <div>
-                        <div className="text-xs font-medium text-white">Markdown</div>
-                        <div className="text-[11px] text-neutral-400">Plain-text .md file</div>
+                        <div className="text-xs font-medium text-neutral-900">Markdown</div>
+                        <div className="text-[11px] text-neutral-500">Plain-text .md file</div>
                       </div>
                     </div>
                     <Download className="size-4 text-neutral-400" />
@@ -271,13 +295,13 @@ export function ShareModal({
                       setOpen(false);
                       setTimeout(() => window.print(), 100);
                     }}
-                    className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left hover:bg-white/10 cursor-pointer"
+                    className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-neutral-100 cursor-pointer"
                   >
                     <div className="flex items-center gap-2.5">
-                      <Printer className="size-4 text-rose-400" />
+                      <Printer className="size-4 text-rose-600" />
                       <div>
-                        <div className="text-xs font-medium text-white">PDF</div>
-                        <div className="text-[11px] text-neutral-400">
+                        <div className="text-xs font-medium text-neutral-900">PDF</div>
+                        <div className="text-[11px] text-neutral-500">
                           Document for printing and sharing
                         </div>
                       </div>
@@ -291,5 +315,22 @@ export function ShareModal({
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
+  );
+}
+
+/** Both labels share one grid cell, so the button keeps the wider one's width and the
+ *  "Copied!" confirmation crossfades in place instead of resizing under the cursor. */
+function CopySwap({ copied, idle, done }: { copied: boolean; idle: ReactNode; done: ReactNode }) {
+  const cell =
+    "inline-flex items-center justify-center gap-1.5 [grid-area:1/1] transition-opacity duration-150 ease-out";
+  return (
+    <span className="grid" aria-live="polite">
+      <span className={`${cell} ${copied ? "opacity-0" : ""}`} aria-hidden={copied}>
+        {idle}
+      </span>
+      <span className={`${cell} ${copied ? "" : "opacity-0"}`} aria-hidden={!copied}>
+        {done}
+      </span>
+    </span>
   );
 }
