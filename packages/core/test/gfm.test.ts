@@ -217,6 +217,30 @@ describe("block constructs", () => {
   });
 });
 
+describe("pasting markdown into the editor", () => {
+  it("reads prices as text and real math as math", () => {
+    const content = (md: string) => markdownToBlocks(md).blocks[0].content;
+    expect(content("costs $5 and $10 total")).toEqual([
+      { type: "text", text: "costs $5 and $10 total" },
+    ]);
+    expect(content("$5 or $6")).toEqual([{ type: "text", text: "$5 or $6" }]);
+    expect(content("so $E = mc^2$ and $x$")).toEqual([
+      { type: "text", text: "so " },
+      { type: "math", latex: "E = mc^2" },
+      { type: "text", text: " and " },
+      { type: "math", latex: "x" },
+    ]);
+  });
+
+  it("keeps a leading H1 as a heading with title: false", () => {
+    const md = "# Heading\n\n> [!TIP]\n> Advice.";
+    expect(shape(markdownToBlocks(md, { title: false }).blocks)).toEqual([
+      { type: "heading", props: { level: 1 }, content: [{ type: "text", text: "Heading" }] },
+      { type: "callout", props: { kind: "tip" }, content: [{ type: "text", text: "Advice." }] },
+    ]);
+  });
+});
+
 describe("inline round trips", () => {
   const cases: [string, InlineNode[]][] = [
     [

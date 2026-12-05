@@ -381,9 +381,16 @@ function phrasing(
       case "break":
         pushText(out, "\n", eff());
         break;
-      case "inlineMath":
-        out.push({ type: "math", latex: n.value });
+      case "inlineMath": {
+        // Pandoc's rule for single dollars: no space just inside, no digit right after, so
+        // "costs $5 and $10" (pasted prose) stays text.
+        const end = n.position?.end.offset;
+        const raw = n.position ? ctx.src.slice(n.position.start.offset, end) : "";
+        if (/^\$[^$]/.test(raw) && (/^\$\s|\s\$$/.test(raw) || /\d/.test(ctx.src[end!] ?? "")))
+          pushText(out, raw, eff());
+        else out.push({ type: "math", latex: n.value });
         break;
+      }
       case "footnoteReference":
         out.push({ type: "footnoteRef", label: n.label ?? n.identifier });
         break;
@@ -710,14 +717,18 @@ function collectDefs(node: Nodes, defs: Ctx["defs"]) {
   if ("children" in node) for (const c of (node as Parent).children) collectDefs(c as Nodes, defs);
 }
 
-export function markdownToBlocks(md: string): { title?: string; blocks: Block[] } {
+/** `title: false` keeps a leading H1 as a heading block (pasting a fragment, not importing a doc). */
+export function markdownToBlocks(
+  md: string,
+  opts: { title?: boolean } = {},
+): { title?: string; blocks: Block[] } {
   const src = md.replace(/\r\n?/g, "\n");
   const tree = parse(src);
   const ctx: Ctx = { src, defs: new Map(), drafts: [] };
   collectDefs(tree, ctx.defs);
   let title: string | undefined;
   let nodes = tree.children;
-  if (nodes[0]?.type === "heading" && nodes[0].depth === 1) {
+  if (opts.title !== false && nodes[0]?.type === "heading" && nodes[0].depth === 1) {
     title = plainText(nodes[0]).trim();
     nodes = nodes.slice(1);
   }
