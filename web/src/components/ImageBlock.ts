@@ -231,11 +231,14 @@ export function ImageBlock() {
 
     const view = render.apply(this, args);
     if (!props.url) return view;
-    // A broken image becomes a quiet placeholder instead of the browser's broken icon plus its alt text.
+    // A broken image becomes a placeholder naming the URL (the caption below keeps the alt),
+    // instead of the browser's broken icon plus its alt text.
     const media = view.dom.querySelector<HTMLImageElement>("img.bn-visual-media");
-    media?.addEventListener("error", () => media.parentElement?.setAttribute("data-broken", ""), {
-      once: true,
-    });
+    media?.addEventListener(
+      "error",
+      () => media.parentElement?.setAttribute("data-broken", String(props.url)),
+      { once: true },
+    );
     // Edit mode: pick the read-mode look from a control on the image.
     const seg = el("div", "artifact-code-seg im-view-seg");
     seg.contentEditable = "false";
@@ -254,8 +257,10 @@ export function ImageBlock() {
     }
     view.dom.append(seg);
     const ignore = view.ignoreMutation;
-    view.ignoreMutation = (m) =>
-      (m.type !== "selection" && seg.contains(m.target)) || !!ignore?.(m);
+    // The block has no editable content, so (like ProseMirror's default for such views) no DOM change
+    // in it is an edit: ours (style control, data-broken) or BlockNote's (resize handles on hover).
+    // Reporting any of them rebuilds the view; a broken image then fails and re-marks itself forever.
+    view.ignoreMutation = (m) => m.type !== "selection" || !!ignore?.(m);
     return Object.assign(view, { stopEvent: (e: Event) => seg.contains(e.target as Node) });
   };
   return spec;
