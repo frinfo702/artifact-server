@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"cmp"
 	"encoding/base64"
@@ -10,6 +11,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -17,6 +19,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/frinfo702/artifact-server/skills"
 )
 
 const version = "2.0.0"
@@ -125,6 +129,9 @@ func run(args []string, stdout io.Writer) error {
 		printUsage(stdout)
 		return nil
 	}
+	if args[0] == "skills" {
+		return cmdSkills(args[1:], stdout)
+	}
 
 	client, err := NewClientFromEnv()
 	if err != nil {
@@ -195,7 +202,9 @@ Usage:
   artifact comment-reply <id> <comment_id> -m <body>
   artifact comment-resolve <id> <comment_id> [--reopen]
   artifact share <id> [--view|--comment|--edit|--off] [--rotate]
-  artifact design-publish --title <title> [--id <art_id>] [--base <ver>] <files...>`)
+  artifact design-publish --title <title> [--id <art_id>] [--base <ver>] <files...>
+
+  artifact skills install [--dir <path>] [--yes]   agent skill into ~/.claude/skills and ~/.agents/skills`)
 }
 
 func cmdLs(c *Client, args []string, stdout io.Writer) error {
@@ -910,6 +919,60 @@ func cmdDesignPublish(c *Client, args []string, stdout io.Writer) error {
 	}
 	_ = json.Unmarshal(raw, &res)
 	fmt.Fprintf(stdout, "%s\n%s\n", res.ArtifactID, res.ReviewURL)
+	return nil
+}
+
+// confirmIn is where the install prompt reads its answer; tests swap it.
+var confirmIn io.Reader = os.Stdin
+
+// cmdSkills writes the embedded agent skills into each agent's global skills directory, after the user
+// confirms, overwriting older copies.
+func cmdSkills(args []string, stdout io.Writer) error {
+	usage := errors.New("usage: artifact skills install [--dir <path>] [--yes]")
+	flags := flag.NewFlagSet("skills", flag.ContinueOnError)
+	dir := flags.String("dir", "", "install only into this skills directory")
+	yes := flags.Bool("yes", false, "do not ask for confirmation")
+	if err := parseFlags(flags, args); err != nil {
+		return err
+	}
+	if flags.NArg() != 1 || flags.Arg(0) != "install" {
+		return usage
+	}
+	names, err := fs.ReadDir(skills.FS, ".")
+	if err != nil {
+		return err
+	}
+	dests := []string{*dir}
+	if *dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		dests = []string{filepath.Join(home, ".claude", "skills"), filepath.Join(home, ".agents", "skills")}
+	}
+	var targets []string
+	for _, d := range dests {
+		for _, s := range names {
+			targets = append(targets, filepath.Join(d, s.Name()))
+		}
+	}
+	if !*yes {
+		fmt.Fprintf(os.Stderr, "Install (replacing any existing copy):\n  %s\nProceed? [y/N] ", strings.Join(targets, "\n  "))
+		answer, _ := bufio.NewReader(confirmIn).ReadString('\n')
+		if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
+			return errors.New("artifact: skills not installed (pass --yes to skip the prompt)")
+		}
+	}
+	for _, target := range targets {
+		if err := os.RemoveAll(target); err != nil { // drop files a newer skill no longer has
+			return err
+		}
+		skill, _ := fs.Sub(skills.FS, filepath.Base(target))
+		if err := os.CopyFS(target, skill); err != nil {
+			return err
+		}
+		fmt.Fprintln(stdout, target)
+	}
 	return nil
 }
 
