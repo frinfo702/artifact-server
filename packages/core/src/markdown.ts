@@ -818,9 +818,7 @@ function renderBlock(n: BlockTreeNode, marker: string): string[] {
       return kids.length ? [first, "", ...indent(renderSiblings(kids), "    ")] : [first];
     }
     case "codeBlock": {
-      const code = Array.isArray(n.content)
-        ? n.content.map((c) => (c.type === "text" ? c.text : "")).join("")
-        : "";
+      const code = Array.isArray(n.content) ? codeText(n.content) : "";
       const lang = String(n.props.language ?? "");
       const meta = n.props.view !== undefined ? ` view=${String(n.props.view)}` : "";
       const body = code ? code.split("\n") : [];
@@ -930,7 +928,7 @@ export function blocksToCompact(blocks: Iterable<Block>): CompactBlock[] {
           parent_id: n.parent_id,
           type: n.type,
           props: n.props,
-          md: inlineNodesToMarkdown(n.content),
+          md: n.type === "codeBlock" ? codeText(n.content) : inlineNodesToMarkdown(n.content),
         });
       }
       walk(n.children);
@@ -959,11 +957,20 @@ export function extractMentions(blocks: Iterable<Block>): string[] {
 }
 
 /** Build a table Content object from simple string headers/rows (used by MCP/CLI). */
-export function compactContentToBlockContent(input: {
-  md?: string;
-  headers?: string[];
-  rows?: string[][];
-}): BlockContent {
+/** A codeBlock holds literal text (code, math, mermaid), never inline Markdown. */
+export function codeText(nodes: InlineNode[]): string {
+  return nodes.map((c) => (c.type === "text" ? c.text : "")).join("");
+}
+
+export function codeContent(text: string): InlineNode[] {
+  return text ? [{ type: "text", text }] : [];
+}
+
+/** `type` is the block's type: a codeBlock's `md` is taken as literal code. */
+export function compactContentToBlockContent(
+  input: { md?: string; headers?: string[]; rows?: string[][] },
+  type?: string,
+): BlockContent {
   if (input.headers || input.rows) {
     const allRows: string[][] = [];
     if (input.headers) allRows.push(input.headers);
@@ -974,5 +981,6 @@ export function compactContentToBlockContent(input: {
       rows: allRows.map((r) => ({ cells: r.map((cell) => inlineMarkdownToNodes(cell)) })),
     };
   }
+  if (type === "codeBlock") return codeContent(input.md ?? "");
   return inlineMarkdownToNodes(input.md ?? "");
 }

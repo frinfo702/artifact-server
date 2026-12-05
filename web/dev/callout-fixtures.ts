@@ -67,7 +67,7 @@ export const worst: Fixture = {
         kind: "human",
         color: "#db2777",
       },
-      blockId: "w-url",
+      blockIds: ["w-url"],
     },
   ],
   highlightedBlockId: "w-tree",

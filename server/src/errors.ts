@@ -3,9 +3,12 @@ export type ShareRole = "view" | "comment" | "edit";
 
 export class ArtifactError extends Error {
   status: number;
-  constructor(message: string, status = 400) {
+  /** Extra fields for the JSON error body, such as the blocks a conflict was on. */
+  details?: Record<string, unknown>;
+  constructor(message: string, status = 400, details?: Record<string, unknown>) {
     super(message);
     this.status = status;
+    this.details = details;
   }
 }
 

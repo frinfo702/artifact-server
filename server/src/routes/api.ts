@@ -4,13 +4,9 @@ import { D1CatalogStore } from "../adapters/d1-catalog.js";
 import { R2BlobStore } from "../adapters/r2-blobs.js";
 import { authenticateUser, parseActorHeader } from "../auth.js";
 import { publishDesign, readDesign } from "../design.js";
+import { type ReadArgs, patchDoc, readDoc, roomStub, setFocus } from "../doc-service.js";
 import type { Env } from "../env.js";
 import { ArtifactError, ForbiddenError, NotFoundError } from "../errors.js";
-
-export function roomStub(env: Env, artifactId: string): DurableObjectStub {
-  const id = env.DOC_ROOMS.idFromName(artifactId);
-  return env.DOC_ROOMS.get(id);
-}
 
 async function callRoom(
   env: Env,
@@ -41,7 +37,7 @@ export function createApiRouter() {
 
   api.onError((err, c) => {
     if (err instanceof ArtifactError) {
-      return c.json({ error: err.message }, err.status as 400);
+      return c.json({ error: err.message, ...err.details }, err.status as 400);
     }
     console.error(err);
     return c.json({ error: err.message || "internal error" }, 500);
@@ -74,7 +70,11 @@ export function createApiRouter() {
       return c.json({ ...design, role: hit.share_role });
     }
 
-    const res = await callRoom(c.env, hit.artifact_id, "/read?format=json");
+    const res = await callRoom(
+      c.env,
+      hit.artifact_id,
+      "/read?format=json&include=comments,checkpoints",
+    );
     if (!res.ok) return c.json({ error: "document not found" }, res.status as 404);
     const data = (await res.json()) as Record<string, unknown>;
     delete data.share;
@@ -242,15 +242,29 @@ export function createApiRouter() {
       return c.json(await readDesign(c.env, id));
     }
 
-    const qs = new URLSearchParams();
-    if (c.req.query("checkpoint")) qs.set("checkpoint", c.req.query("checkpoint")!);
-    if (c.req.query("format")) qs.set("format", c.req.query("format")!);
-    const res = await callRoom(c.env, id, `/read?${qs.toString()}`);
-    if (!res.ok) return c.json({ error: "not found" }, res.status as 404);
-    const data = (await res.json()) as Record<string, unknown>;
-    const backlinks = await catalog.getBacklinks(id);
-    return c.json({ ...data, backlinks, role: "owner" });
+    const q = (k: string) => c.req.query(k) || undefined;
+    const since = q("since_rev");
+    const data = await readDoc(c.env, id, {
+      format: (q("format") ?? "json") as ReadArgs["format"],
+      checkpoint_id: q("checkpoint"),
+      outline: q("outline") === "true",
+      section: q("section"),
+      from_block_id: q("from"),
+      to_block_id: q("to"),
+      query: q("query"),
+      include: q("include")?.split(","),
+      since_rev: since === undefined ? undefined : Number(since),
+    });
+    return c.json({ ...data, role: "owner" });
   });
+
+  api.post("/docs/:id/edits", async (c) =>
+    c.json(await patchDoc(c.env, c.get("actor"), c.req.param("id"), await c.req.json())),
+  );
+
+  api.post("/docs/:id/focus", async (c) =>
+    c.json(await setFocus(c.env, c.get("actor"), c.req.param("id"), await c.req.json())),
+  );
 
   api.post("/docs/:id/ops", async (c) => {
     const id = c.req.param("id");

@@ -1,19 +1,10 @@
 import { Hono } from "hono";
-import {
-  type Actor,
-  type Block,
-  type BlockType,
-  type Op,
-  compactContentToBlockContent,
-  generateKeyBetween,
-  newBlockId,
-} from "@artifact/core";
+import type { Actor } from "@artifact/core";
 import { D1CatalogStore } from "../adapters/d1-catalog.js";
 import { authenticateMcp } from "../auth.js";
 import { publishDesign, readDesign } from "../design.js";
+import { createDoc, patchDoc, readDoc, roomJson, setFocus } from "../doc-service.js";
 import type { Env } from "../env.js";
-import { ArtifactError } from "../errors.js";
-import { roomStub } from "./api.js";
 
 const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 
@@ -23,14 +14,10 @@ interface ToolDef {
   run: (env: Env, actor: Actor, args: Record<string, unknown>) => Promise<unknown>;
 }
 
-async function roomJson(env: Env, id: string, path: string, init?: RequestInit) {
-  const res = await roomStub(env, id).fetch(`https://doc-room${path}`, init);
-  const data = (await res.json()) as Record<string, unknown>;
-  if (!res.ok) {
-    throw new ArtifactError(String(data.error || "room error"), res.status);
-  }
-  return data;
-}
+const WORKFLOW =
+  "Workflow for a long doc: read_doc(outline: true) to see its headings, read_doc(section) for the part you need, " +
+  "set_focus on the blocks you are about to change so people stay out of them, then patch_doc with the rev you read " +
+  "as base_rev. If patch_doc reports concurrent blocks, read them again before editing them further.";
 
 const TOOLS: Record<string, ToolDef> = {
   list_artifacts: {
@@ -54,77 +41,106 @@ const TOOLS: Record<string, ToolDef> = {
   },
   create_doc: {
     description:
-      "Create a new collaborative block-based document from Markdown or explicit blocks.",
+      "Create a collaborative block-based document from Markdown. Returns its id, rev and blocks (id, type, md).",
     inputSchema: {
       type: "object",
-      properties: {
-        title: { type: "string" },
-        markdown: { type: "string" },
-      },
+      properties: { title: { type: "string" }, markdown: { type: "string" } },
       required: ["title"],
     },
-    run: async (env, actor, args) => {
-      const id = `art_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
-      return roomJson(env, id, "/init", {
-        method: "POST",
-        body: JSON.stringify({
-          artifact_id: id,
-          title: args.title,
-          markdown: args.markdown ?? "",
-          actor,
-        }),
-      });
-    },
+    run: (env, actor, args) =>
+      createDoc(env, actor, {
+        title: String(args.title),
+        markdown: args.markdown as string | undefined,
+      }),
   },
   read_doc: {
     description:
-      "Read a doc with stable block IDs (default format='compact' with inline markdown per block), checkpoints, and comments.",
+      "Read a doc as blocks with stable ids (format 'compact': one inline-Markdown md per block). " +
+      "Narrow it with outline (headings only, with each section's block_count), section (a heading id: that heading " +
+      "and everything under it), from_block_id/to_block_id (an inclusive range) or query (blocks whose text contains it). " +
+      "since_rev lists which blocks changed after that rev and who changed them. Comments and checkpoints are left out " +
+      `unless named in include. ${WORKFLOW}`,
     inputSchema: {
       type: "object",
       properties: {
         artifact_id: { type: "string" },
-        checkpoint_id: { type: "string" },
         format: { type: "string", enum: ["compact", "json", "markdown"], default: "compact" },
+        outline: { type: "boolean" },
+        section: { type: "string" },
+        from_block_id: { type: "string" },
+        to_block_id: { type: "string" },
+        query: { type: "string" },
+        since_rev: { type: "integer" },
+        include: { type: "array", items: { type: "string", enum: ["comments", "checkpoints"] } },
+        checkpoint_id: { type: "string" },
       },
       required: ["artifact_id"],
     },
-    run: async (env, _actor, args) => {
-      const id = String(args.artifact_id);
-      const qs = new URLSearchParams({ format: String(args.format ?? "compact") });
-      if (args.checkpoint_id) qs.set("checkpoint", String(args.checkpoint_id));
-      const data = await roomJson(env, id, `/read?${qs.toString()}`);
-      const backlinks = await new D1CatalogStore(env.DB).getBacklinks(id);
-      return { ...data, backlinks };
-    },
+    run: (env, _actor, args) => readDoc(env, String(args.artifact_id), args),
   },
   patch_doc: {
     description:
-      "Apply OT-merged edits to a document using stable block IDs: atomic ops[], or shorthand edits[] as described by its schema. A block.insert whose id already exists is rejected.",
+      "Edit a doc by block id with edits[] (or raw OT ops[]). Actions: str_replace (block_id, old, new: change " +
+      "words inside a block; merges with people typing in the same block, so prefer it), replace (block_id with md, " +
+      "or headers/rows for a table, and/or type/props), insert_after (one block after after_block_id, or at the end), " +
+      "insert_markdown (Markdown, any number of blocks, after after_block_id or at the end of parent_id), " +
+      "replace_range (from_block_id..to_block_id, siblings, rewritten as Markdown), delete (block_id, optionally " +
+      "through to_block_id), move (block_id after after_block_id, or to the top). Pass the rev you read as base_rev: " +
+      "a replace, replace_range or delete of a block someone else changed since then is refused unless force is true. " +
+      "Returns the new rev, the changed blocks, deleted ids, and concurrent: blocks you touched that others changed " +
+      "since base_rev. The blocks you edit are shown to people as yours for a few seconds.",
     inputSchema: {
       type: "object",
       properties: {
         artifact_id: { type: "string" },
         base_rev: { type: "integer" },
+        force: { type: "boolean" },
         ops: { type: "array", items: { type: "object" } },
         edits: {
           type: "array",
           items: {
             type: "object",
             properties: {
-              action: { type: "string", enum: ["replace", "insert_after", "delete", "move"] },
+              action: {
+                type: "string",
+                enum: [
+                  "str_replace",
+                  "replace",
+                  "insert_after",
+                  "insert_markdown",
+                  "replace_range",
+                  "delete",
+                  "move",
+                ],
+              },
               block_id: {
                 type: "string",
                 description:
-                  "replace/delete/move: the block to change. insert_after: optional id for the new block; it must not exist yet.",
+                  "The block to change. For insert_after: optional id for the new block; it must not exist yet.",
               },
               after_block_id: {
                 type: "string",
+                description: "Place after this block, as its sibling.",
+              },
+              parent_id: {
+                type: "string",
+                description: "insert_markdown: append inside this block.",
+              },
+              from_block_id: { type: "string" },
+              to_block_id: { type: "string" },
+              old: {
+                type: "string",
+                description: "str_replace: text to find, exactly once, in the block's md.",
+              },
+              new: { type: "string" },
+              markdown: { type: "string" },
+              md: {
+                type: "string",
                 description:
-                  "insert_after/move: the top-level block to place it after. Omit to append (insert_after) or to move to the top (move).",
+                  "Inline Markdown; for a codeBlock, the literal code (as read_doc shows it).",
               },
               type: { type: "string" },
               props: { type: "object" },
-              md: { type: "string" },
               headers: { type: "array", items: { type: "string" } },
               rows: { type: "array", items: { type: "array", items: { type: "string" } } },
             },
@@ -134,94 +150,25 @@ const TOOLS: Record<string, ToolDef> = {
       },
       required: ["artifact_id"],
     },
-    run: async (env, actor, args) => {
-      const id = String(args.artifact_id);
-      let ops: Op[] = (args.ops as Op[]) ?? [];
-      const edits = args.edits as
-        | {
-            action: "replace" | "insert_after" | "delete" | "move";
-            block_id?: string;
-            after_block_id?: string | null;
-            type?: BlockType;
-            props?: Record<string, unknown>;
-            md?: string;
-            headers?: string[];
-            rows?: string[][];
-          }[]
-        | undefined;
-
-      if (edits && edits.length > 0) {
-        const doc = (await roomJson(env, id, "/read?format=json")) as { blocks: Block[] };
-        let roots = doc.blocks.filter((b) => b.parent_id === null);
-        const rootIndex = (blockId: string) => {
-          const i = roots.findIndex((b) => b.id === blockId);
-          if (i < 0) throw new ArtifactError(`after_block_id ${blockId} is not a top-level block`);
-          return i;
-        };
-        // Sort key for a block placed right after roots[idx] (idx -1 = top).
-        const keyAfter = (idx: number) =>
-          generateKeyBetween(
-            idx >= 0 ? roots[idx].sort_key : null,
-            idx + 1 < roots.length ? roots[idx + 1].sort_key : null,
-          );
-        for (const e of edits) {
-          if (e.action === "delete" && e.block_id) {
-            ops.push({ type: "block.delete", block_id: e.block_id });
-          } else if (e.action === "replace" && e.block_id) {
-            if (e.props || e.type) {
-              ops.push({
-                type: "block.set_props",
-                block_id: e.block_id,
-                ...(e.type ? { block_type: e.type } : {}),
-                patch: e.props ?? {},
-              });
-            }
-            if (e.md !== undefined || e.headers || e.rows) {
-              ops.push({
-                type: "block.replace_content",
-                block_id: e.block_id,
-                content: compactContentToBlockContent({
-                  md: e.md,
-                  headers: e.headers,
-                  rows: e.rows,
-                }),
-              });
-            }
-          } else if (e.action === "insert_after") {
-            const idx = e.after_block_id ? rootIndex(e.after_block_id) : roots.length - 1;
-            const sortKey = keyAfter(idx);
-            const newBlock: Block = {
-              id: e.block_id ?? newBlockId(),
-              parent_id: null,
-              sort_key: sortKey,
-              type: e.type ?? (e.headers || e.rows ? "table" : "paragraph"),
-              props: e.props ?? {},
-              content: compactContentToBlockContent({ md: e.md, headers: e.headers, rows: e.rows }),
-            };
-            roots.splice(idx + 1, 0, newBlock);
-            ops.push({ type: "block.insert", block: newBlock });
-          } else if (e.action === "move" && e.block_id) {
-            const blockId = e.block_id;
-            if (e.after_block_id === blockId)
-              throw new ArtifactError("move: after_block_id must differ from block_id");
-            const moving =
-              roots.find((b) => b.id === blockId) ?? doc.blocks.find((b) => b.id === blockId);
-            if (!moving) throw new ArtifactError(`move: block ${blockId} does not exist`);
-            // Keep roots in step so later edits in this batch see the new order.
-            roots = roots.filter((b) => b.id !== blockId);
-            const idx = e.after_block_id ? rootIndex(e.after_block_id) : -1;
-            const sortKey = keyAfter(idx);
-            roots.splice(idx + 1, 0, { ...moving, parent_id: null, sort_key: sortKey });
-            ops.push({ type: "block.move", block_id: blockId, parent_id: null, sort_key: sortKey });
-          }
-        }
-      }
-
-      return roomJson(env, id, "/ops", {
-        method: "POST",
-        body: JSON.stringify({ base_rev: args.base_rev, ops, actor }),
-      });
+    run: (env, actor, args) => patchDoc(env, actor, String(args.artifact_id), args),
+  },
+  set_focus: {
+    description:
+      "Show people which blocks you are about to edit, so they stay out of them and can see you are working. " +
+      "Call it before a long think over a part of the doc. Give block_ids, or from_block_id/to_block_id for a range. " +
+      "It clears itself after ttl_seconds (default 60, at most 600); block_ids: [] clears it now.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        artifact_id: { type: "string" },
+        block_ids: { type: "array", items: { type: "string" } },
+        from_block_id: { type: "string" },
+        to_block_id: { type: "string" },
+        ttl_seconds: { type: "integer", minimum: 1, maximum: 600 },
+      },
+      required: ["artifact_id"],
     },
+    run: (env, actor, args) => setFocus(env, actor, String(args.artifact_id), args),
   },
   checkpoint_doc: {
     description: "Create a pinned named checkpoint (kept permanently during compaction).",

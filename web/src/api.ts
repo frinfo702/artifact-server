@@ -90,7 +90,7 @@ export const api = {
       body: JSON.stringify({ title, markdown }),
     }),
   read: (id: string, checkpoint?: string) => {
-    const qs = new URLSearchParams({ format: "json" });
+    const qs = new URLSearchParams({ format: "json", include: "comments,checkpoints" });
     if (checkpoint) qs.set("checkpoint", checkpoint);
     return req<ArtifactReadResult>(`/docs/${enc(id)}?${qs.toString()}`);
   },

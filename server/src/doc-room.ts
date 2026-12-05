@@ -22,6 +22,7 @@ import {
   inlinePlainText,
   markdownToBlocks,
   newId,
+  opBlockIds,
   orderedBlocks,
   planCheckpointCompaction,
   transformAnchor,
@@ -39,6 +40,35 @@ function findDuplicateInsert(state: DocState, ops: Op[]): string | null {
     cur = applyOp(cur, op).state;
   }
   return null;
+}
+
+interface Peer {
+  clientId: string;
+  actor: Actor;
+  block_ids: string[];
+  /** epoch ms; absent for a live socket, which leaves on disconnect. */
+  expires_at?: number;
+}
+
+/** How long an edit made over HTTP shows its author on the blocks it touched. */
+const EDIT_FOCUS_MS = 10_000;
+
+interface Concurrent {
+  block_id: string;
+  actor: string;
+  rev: number;
+}
+
+interface ApplyResult {
+  rev: number;
+  transformedOps: Op[];
+  state: DocState;
+  checkpointCut?: CheckpointMeta;
+  needsResync?: boolean;
+  duplicateBlockId?: string;
+  /** Guarded blocks someone else changed since `conflictSince`; nothing was applied. */
+  conflict?: Concurrent[];
+  concurrent?: Concurrent[];
 }
 
 interface WsSessionMeta {
@@ -108,6 +138,12 @@ export class DocRoom extends DurableObject<Env> {
         body TEXT NOT NULL,
         author_json TEXT NOT NULL,
         created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS focus (
+        key TEXT PRIMARY KEY,
+        actor_json TEXT NOT NULL,
+        block_ids_json TEXT NOT NULL,
+        expires_at INTEGER NOT NULL
       );
     `);
     this.initialized = true;
@@ -325,15 +361,63 @@ export class DocRoom extends DurableObject<Env> {
     });
   }
 
-  private getPeers(): { clientId: string; actor: Actor; blockId: string | null }[] {
-    const peers: { clientId: string; actor: Actor; blockId: string | null }[] = [];
+  /** Who is where: each socket's cursor block, plus unexpired focus set over HTTP by agents. */
+  private getPeers(): Peer[] {
+    const peers: Peer[] = [];
     for (const ws of this.ctx.getWebSockets()) {
       const meta = ws.deserializeAttachment() as WsSessionMeta | null;
       if (meta) {
-        peers.push({ clientId: meta.clientId, actor: meta.actor, blockId: meta.blockId ?? null });
+        peers.push({
+          clientId: meta.clientId,
+          actor: meta.actor,
+          block_ids: meta.blockId ? [meta.blockId] : [],
+        });
       }
     }
+    const now = Date.now();
+    this.sql.exec(`DELETE FROM focus WHERE expires_at <= ?1`, now);
+    const rows = this.sql
+      .exec(`SELECT key, actor_json, block_ids_json, expires_at FROM focus`)
+      .toArray() as {
+      key: string;
+      actor_json: string;
+      block_ids_json: string;
+      expires_at: number;
+    }[];
+    for (const r of rows) {
+      peers.push({
+        clientId: r.key,
+        actor: JSON.parse(r.actor_json),
+        block_ids: JSON.parse(r.block_ids_json),
+        expires_at: r.expires_at,
+      });
+    }
     return peers;
+  }
+
+  /** Show `actor` on `blockIds` until it expires; an empty list clears it. Expiry is enforced by readers. */
+  private setFocus(actor: Actor, blockIds: string[], ttlMs: number): Peer | null {
+    const key = `focus:${actor.id}`;
+    if (blockIds.length === 0) {
+      this.sql.exec(`DELETE FROM focus WHERE key = ?1`, key);
+      this.broadcast({ type: "presence_leave", clientId: key });
+      return null;
+    }
+    const peer: Peer = {
+      clientId: key,
+      actor,
+      block_ids: blockIds,
+      expires_at: Date.now() + ttlMs,
+    };
+    this.sql.exec(
+      `INSERT OR REPLACE INTO focus (key, actor_json, block_ids_json, expires_at) VALUES (?1, ?2, ?3, ?4)`,
+      key,
+      JSON.stringify(actor),
+      JSON.stringify(blockIds),
+      peer.expires_at,
+    );
+    this.broadcast({ type: "presence", ...peer });
+    return peer;
   }
 
   private broadcast(payload: unknown, exclude?: WebSocket) {
@@ -348,25 +432,21 @@ export class DocRoom extends DurableObject<Env> {
     }
   }
 
-  private applyAndPersistOps(params: { baseRev: number; ops: Op[]; actor: Actor; opId?: string }): {
-    rev: number;
-    transformedOps: Op[];
-    state: DocState;
-    checkpointCut?: CheckpointMeta;
-    needsResync?: boolean;
-    duplicateBlockId?: string;
-  } {
+  private applyAndPersistOps(params: {
+    baseRev: number;
+    ops: Op[];
+    actor: Actor;
+    opId?: string;
+    /** Report blocks in `ops` that other actors changed after this rev (the agent's last read). */
+    conflictSince?: number;
+    /** Refuse the batch if any of these are among them, unless `force`. */
+    guardIds?: string[];
+    force?: boolean;
+  }): ApplyResult {
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
 
-    let result!: {
-      rev: number;
-      transformedOps: Op[];
-      state: DocState;
-      checkpointCut?: CheckpointMeta;
-      needsResync?: boolean;
-      duplicateBlockId?: string;
-    };
+    let result!: ApplyResult;
 
     this.ctx.storage.transactionSync(() => {
       let currentRev = this.getRev();
@@ -392,6 +472,51 @@ export class DocRoom extends DurableObject<Env> {
             transformedOps: [],
             state: this.loadState(),
             needsResync: true,
+          };
+          return;
+        }
+      }
+
+      let concurrent: Concurrent[] = [];
+      if (params.conflictSince !== undefined && params.conflictSince < currentRev) {
+        const floor = this.sql.exec(`SELECT MIN(rev) AS min_rev FROM op_log`).toArray()[0] as {
+          min_rev: number | null;
+        };
+        if (floor.min_rev === null || params.conflictSince + 1 < floor.min_rev) {
+          result = {
+            rev: currentRev,
+            transformedOps: [],
+            state: this.loadState(),
+            needsResync: true,
+          };
+          return;
+        }
+        // Guarded ids include the subtrees deletes cascade over, so a nested edit counts too.
+        const mine = new Set([...params.ops.flatMap(opBlockIds), ...(params.guardIds ?? [])]);
+        const seen = new Map<string, Concurrent>();
+        const rows = this.sql
+          .exec(
+            `SELECT rev, actor_json, ops_json FROM op_log WHERE rev > ?1 ORDER BY rev ASC`,
+            params.conflictSince,
+          )
+          .toArray() as { rev: number; actor_json: string; ops_json: string }[];
+        for (const r of rows) {
+          const actor = JSON.parse(r.actor_json) as Actor;
+          if (actor.id === params.actor.id) continue;
+          for (const op of JSON.parse(r.ops_json) as Op[]) {
+            for (const id of opBlockIds(op)) {
+              if (mine.has(id)) seen.set(id, { block_id: id, actor: actor.name, rev: r.rev });
+            }
+          }
+        }
+        concurrent = [...seen.values()];
+        const guard = new Set(params.guardIds ?? []);
+        if (!params.force && concurrent.some((c) => guard.has(c.block_id))) {
+          result = {
+            rev: currentRev,
+            transformedOps: [],
+            state: this.loadState(),
+            conflict: concurrent.filter((c) => guard.has(c.block_id)),
           };
           return;
         }
@@ -523,7 +648,7 @@ export class DocRoom extends DurableObject<Env> {
         });
       }
 
-      result = { rev: newRev, transformedOps, state, checkpointCut };
+      result = { rev: newRev, transformedOps, state, checkpointCut, concurrent };
     });
 
     return result;
@@ -633,7 +758,12 @@ export class DocRoom extends DurableObject<Env> {
       meta.blockId = msg.block_id ?? null;
       ws.serializeAttachment(meta);
       this.broadcast(
-        { type: "presence", clientId: meta.clientId, actor: meta.actor, block_id: meta.blockId },
+        {
+          type: "presence",
+          clientId: meta.clientId,
+          actor: meta.actor,
+          block_ids: meta.blockId ? [meta.blockId] : [],
+        },
         ws,
       );
       return;
@@ -752,7 +882,7 @@ export class DocRoom extends DurableObject<Env> {
           },
         }),
       );
-      this.broadcast({ type: "presence", clientId, actor, block_id: null }, server);
+      this.broadcast({ type: "presence", clientId, actor, block_ids: [] }, server);
       return new Response(null, { status: 101, webSocket: client });
     }
 
@@ -834,9 +964,35 @@ export class DocRoom extends DurableObject<Env> {
           role: (this.getMeta("share_role") as ShareRole) ?? "view",
           token: this.getMeta("share_token") || null,
         },
-        comments: this.loadComments(),
-        checkpoints: this.listCheckpointsMeta(),
       };
+      // Comments and checkpoints only on request: they can dwarf the text an agent came for.
+      const include = (url.searchParams.get("include") ?? "").split(",");
+      if (include.includes("comments")) payload.comments = this.loadComments();
+      if (include.includes("checkpoints")) payload.checkpoints = this.listCheckpointsMeta();
+
+      const sinceRaw = url.searchParams.get("since_rev");
+      if (sinceRaw !== null) {
+        const since = Number(sinceRaw);
+        const floor = this.sql.exec(`SELECT MIN(rev) AS min_rev FROM op_log`).toArray()[0] as {
+          min_rev: number | null;
+        };
+        if (since < rev && (floor.min_rev === null || since + 1 < floor.min_rev)) {
+          payload.changes = null;
+          payload.changes_note = "since_rev is older than the retained history; read the whole doc";
+        } else {
+          const rows = this.sql
+            .exec(
+              `SELECT rev, actor_json, ops_json FROM op_log WHERE rev > ?1 ORDER BY rev ASC`,
+              since,
+            )
+            .toArray() as { rev: number; actor_json: string; ops_json: string }[];
+          payload.changes = rows.map((r) => ({
+            rev: r.rev,
+            actor: (JSON.parse(r.actor_json) as Actor).name,
+            block_ids: [...new Set((JSON.parse(r.ops_json) as Op[]).flatMap(opBlockIds))],
+          }));
+        }
+      }
 
       if (format === "markdown") {
         payload.markdown = blocksToMarkdown(title, blocks);
@@ -848,12 +1004,26 @@ export class DocRoom extends DurableObject<Env> {
       return Response.json(payload);
     }
 
+    // A typoed artifact id would otherwise create an empty room and persist into it.
+    if (
+      (path === "/ops" || path === "/focus") &&
+      request.method === "POST" &&
+      !this.getArtifactId()
+    ) {
+      return Response.json({ error: "not found" }, { status: 404 });
+    }
+
     if (path === "/ops" && request.method === "POST") {
       const body = (await request.json()) as {
         base_rev?: number;
         ops: Op[];
         actor: Actor;
         op_id?: string;
+        conflict_since?: number;
+        guard_ids?: string[];
+        force?: boolean;
+        /** Show the actor on the blocks it touched (edits made over HTTP have no cursor). */
+        focus?: boolean;
       };
       const baseRev = body.base_rev ?? this.getRev();
       const res = this.applyAndPersistOps({
@@ -861,7 +1031,22 @@ export class DocRoom extends DurableObject<Env> {
         ops: body.ops ?? [],
         actor: body.actor,
         opId: body.op_id,
+        conflictSince: body.conflict_since,
+        guardIds: body.guard_ids,
+        force: body.force,
       });
+      if (res.conflict) {
+        return Response.json(
+          {
+            error: `changed by someone else since base_rev ${body.conflict_since}: ${res.conflict
+              .map((c) => `${c.block_id} (${c.actor}, rev ${c.rev})`)
+              .join(", ")}. Read them again, or pass force: true to overwrite.`,
+            concurrent: res.conflict,
+            current_rev: res.rev,
+          },
+          { status: 409 },
+        );
+      }
       if (res.needsResync) {
         return Response.json(
           {
@@ -890,14 +1075,33 @@ export class DocRoom extends DurableObject<Env> {
         await this.syncCatalog(res.state, res.rev);
       }
       await this.ctx.storage.setAlarm(Date.now() + IDLE_CHECKPOINT_MS);
+      if (body.focus) {
+        const touched = [...new Set(res.transformedOps.flatMap(opBlockIds))].filter(
+          (id) => res.state.blocks[id],
+        );
+        const own = this.getPeers().find((p) => p.clientId === `focus:${body.actor.id}`);
+        // A longer focus the agent set itself already marks where it is working.
+        if (
+          touched.length > 0 &&
+          !(own?.expires_at && own.expires_at > Date.now() + EDIT_FOCUS_MS)
+        ) {
+          this.setFocus(body.actor, touched, EDIT_FOCUS_MS);
+        }
+      }
       return Response.json({
         artifact_id: this.getArtifactId(),
         rev: res.rev,
         title: res.state.title,
         transformed_ops: res.transformedOps,
         checkpoint_cut: res.checkpointCut ?? null,
+        concurrent: res.concurrent ?? [],
         blocks: orderedBlocks(Object.values(res.state.blocks)),
       });
+    }
+
+    if (path === "/focus" && request.method === "POST") {
+      const body = (await request.json()) as { actor: Actor; block_ids: string[]; ttl_ms: number };
+      return Response.json({ focus: this.setFocus(body.actor, body.block_ids, body.ttl_ms) });
     }
 
     if (path === "/checkpoints" && request.method === "GET") {

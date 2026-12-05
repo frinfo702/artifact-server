@@ -538,9 +538,27 @@ export function BlockEditor({
     const outer = (id: string) => `.bn-block-outer[data-id="${CSS.escape(id)}"]`;
     const rules: string[] = [];
     for (const p of peers) {
-      if (!p.blockId) continue;
+      if (p.blockIds.length === 0) continue;
       const color = /^#[0-9a-f]{3,8}$/i.test(p.actor.color ?? "") ? p.actor.color : "#2563eb";
-      rules.push(`${outer(p.blockId)} { box-shadow: inset 2px 0 0 ${color}; padding-left: 10px; }`);
+      // An agent's range pulses while it works, so people can tell it is live and keep out.
+      const pulse =
+        p.actor.kind === "agent" ? " animation: peer-pulse 1.6s ease-in-out infinite;" : "";
+      for (const id of p.blockIds) {
+        rules.push(
+          `${outer(id)} { box-shadow: inset 2px 0 0 ${color}; padding-left: 10px;${pulse} }`,
+        );
+      }
+      const first = outer(p.blockIds[0]);
+      rules.push(
+        `${first} { position: relative; }`,
+        `${first}::after { content: ${JSON.stringify(p.actor.name)}; position: absolute; top: 0; right: 0; transform: translateY(-100%); padding: 0 6px; border-radius: 4px 4px 0 0; background: ${color}; color: #fff; font: 500 11px/18px system-ui, sans-serif; white-space: nowrap; max-width: min(240px, 100%); overflow: hidden; text-overflow: ellipsis; pointer-events: none; }`,
+      );
+    }
+    if (rules.length > 0) {
+      rules.push(
+        "@keyframes peer-pulse { 50% { box-shadow: inset 2px 0 0 transparent; } }",
+        "@media (prefers-reduced-motion: reduce) { .bn-block-outer { animation: none !important; } }",
+      );
     }
     if (highlightedBlockId) {
       const o = outer(highlightedBlockId);

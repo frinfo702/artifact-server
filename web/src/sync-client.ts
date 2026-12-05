@@ -19,7 +19,19 @@ import {
 export interface PeerPresence {
   clientId: string;
   actor: Actor;
-  blockId: string | null;
+  /** A person's cursor block, or the range an agent said it is about to edit. */
+  blockIds: string[];
+  /** epoch ms; set for an agent's focus, which the server does not take back itself. */
+  expiresAt?: number;
+}
+
+function toPeer(p: Record<string, unknown>): PeerPresence {
+  return {
+    clientId: String(p.clientId),
+    actor: p.actor as Actor,
+    blockIds: (p.block_ids as string[] | undefined) ?? [],
+    expiresAt: p.expires_at as number | undefined,
+  };
 }
 
 export type SyncStatus = "connecting" | "synced" | "syncing" | "offline";
@@ -99,12 +111,8 @@ export class DocSyncClient {
         this.buffer = [];
 
         this.peers.clear();
-        for (const p of (msg.peers as {
-          clientId: string;
-          actor: Actor;
-          blockId: string | null;
-        }[]) ?? []) {
-          if (p.clientId !== this.myClientId) this.peers.set(p.clientId, p);
+        for (const raw of (msg.peers as Record<string, unknown>[]) ?? []) {
+          if (raw.clientId !== this.myClientId) this.setPeer(toPeer(raw));
         }
 
         this.cb.onInit({
@@ -166,13 +174,8 @@ export class DocSyncClient {
       }
 
       if (type === "presence") {
-        const cid = String(msg.clientId);
-        if (cid !== this.myClientId) {
-          this.peers.set(cid, {
-            clientId: cid,
-            actor: msg.actor as Actor,
-            blockId: (msg.block_id as string | null) ?? null,
-          });
+        if (msg.clientId !== this.myClientId) {
+          this.setPeer(toPeer(msg));
           this.cb.onPresence(Array.from(this.peers.values()));
         }
         return;
@@ -215,6 +218,7 @@ export class DocSyncClient {
   disconnect() {
     this.closed = true;
     clearTimeout(this.flushTimer);
+    this.peers.clear(); // pending focus-expiry timers then find nothing to remove
     this.ws?.close();
     this.ws = null;
   }
@@ -247,6 +251,20 @@ export class DocSyncClient {
     this.cb.onStatus("syncing");
     clearTimeout(this.flushTimer);
     this.flushTimer = window.setTimeout(() => this.flush(), 50);
+  }
+
+  /** Store a peer, and drop it when its focus expires unless a newer one replaced it. */
+  private setPeer(p: PeerPresence) {
+    this.peers.set(p.clientId, p);
+    if (p.expiresAt === undefined) return;
+    window.setTimeout(
+      () => {
+        if (this.peers.get(p.clientId)?.expiresAt !== p.expiresAt) return;
+        this.peers.delete(p.clientId);
+        this.cb.onPresence(Array.from(this.peers.values()));
+      },
+      Math.max(p.expiresAt - Date.now(), 0),
+    );
   }
 
   sendPresence(blockId: string | null) {

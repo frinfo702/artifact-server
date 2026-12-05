@@ -156,7 +156,7 @@ describe("Artifact Server v2 E2E (Workers + DocRoom DO + D1 + R2)", () => {
       edits: [{ action: "insert_after", after_block_id: "blk_missing", md: "lost" }],
     });
     expect(unknownAfter.isError).toBe(true);
-    expect(unknownAfter.payload).toContain("not a top-level block");
+    expect(unknownAfter.payload).toContain("does not exist");
 
     const ins = await mcp("patch_doc", {
       artifact_id: docId,
@@ -186,6 +186,222 @@ describe("Artifact Server v2 E2E (Workers + DocRoom DO + D1 + R2)", () => {
     expect(batch.isError).toBe(false);
     read = await mcp("read_doc", { artifact_id: docId });
     expect(read.payload.blocks.map((x: { md: string }) => x.md)).toEqual(["A.", "Between.", "B."]);
+  });
+
+  it("str_replace keeps a person's concurrent typing; replace of a block they changed is refused", async () => {
+    const created = await mcp("create_doc", {
+      title: "Safe Edits",
+      markdown: "The quick fox.\n\nOther.\n",
+    });
+    const docId = created.payload.artifact_id as string;
+    const [b1, b2] = created.payload.blocks as { id: string }[];
+
+    // A person types in b1 after the agent read rev 0.
+    const human = await mcp(
+      "patch_doc",
+      {
+        artifact_id: docId,
+        base_rev: 0,
+        ops: [
+          {
+            type: "block.text_op",
+            block_id: b1.id,
+            delta: [{ retain: 13 }, { insert: [{ type: "text", text: "!!" }] }],
+          },
+        ],
+      },
+      "human:ken|Ken",
+    );
+    expect(human.isError).toBe(false);
+
+    const sr = await mcp("patch_doc", {
+      artifact_id: docId,
+      base_rev: 0,
+      edits: [{ action: "str_replace", block_id: b1.id, old: "quick", new: "slow" }],
+    });
+    expect(sr.isError).toBe(false);
+    expect(sr.payload.changed).toMatchObject([{ id: b1.id, md: "The slow fox!!." }]);
+    expect(sr.payload.concurrent).toMatchObject([{ block_id: b1.id, actor: "Ken" }]);
+    expect(sr.payload.blocks).toBeUndefined();
+
+    // replace would overwrite Ken's words: refused, then allowed with force.
+    const stale = await req(`/api/docs/${docId}/edits`, {
+      method: "POST",
+      body: JSON.stringify({
+        base_rev: 0,
+        edits: [{ action: "replace", block_id: b1.id, md: "Gone." }],
+      }),
+    });
+    expect(stale.status).toBe(409);
+    expect(
+      ((await stale.json()) as { concurrent: { block_id: string }[] }).concurrent[0].block_id,
+    ).toBe(b1.id);
+    const untouched = await mcp("patch_doc", {
+      artifact_id: docId,
+      base_rev: 0,
+      edits: [{ action: "replace", block_id: b2.id, md: "Still fine." }],
+    });
+    expect(untouched.isError).toBe(false);
+    const forced = await mcp("patch_doc", {
+      artifact_id: docId,
+      base_rev: 0,
+      force: true,
+      edits: [{ action: "replace", block_id: b1.id, md: "Gone." }],
+    });
+    expect(forced.isError).toBe(false);
+  });
+
+  it("deleting a parent is refused when someone changed a nested child; unknown ids are 404", async () => {
+    const created = await mcp("create_doc", {
+      title: "Nested",
+      markdown: "- parent\n  - child\n- next",
+    });
+    const docId = created.payload.artifact_id as string;
+    const [parent, child] = created.payload.blocks as { id: string }[];
+    await mcp(
+      "patch_doc",
+      {
+        artifact_id: docId,
+        base_rev: 0,
+        edits: [{ action: "str_replace", block_id: child.id, old: "child", new: "kid" }],
+      },
+      "human:ken|Ken",
+    );
+    const del = await req(`/api/docs/${docId}/edits`, {
+      method: "POST",
+      body: JSON.stringify({ base_rev: 0, edits: [{ action: "delete", block_id: parent.id }] }),
+    });
+    expect(del.status).toBe(409);
+    expect(((await del.json()) as { concurrent: { block_id: string }[] }).concurrent).toMatchObject(
+      [{ block_id: child.id }],
+    );
+    const forced = await mcp("patch_doc", {
+      artifact_id: docId,
+      base_rev: 0,
+      force: true,
+      edits: [{ action: "delete", block_id: parent.id }],
+    });
+    expect((forced.payload.deleted as string[]).sort()).toEqual([parent.id, child.id].sort());
+
+    for (const body of [{ block_ids: [] }, { block_ids: ["blk_x"] }]) {
+      const res = await req("/api/docs/art_doesnotexist/focus", {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(404);
+    }
+    const ops = await req("/api/docs/art_doesnotexist/ops", {
+      method: "POST",
+      body: JSON.stringify({ ops: [] }),
+    });
+    expect(ops.status).toBe(404);
+  });
+
+  it("reads an outline, a section, a search and what changed since a rev", async () => {
+    const created = await mcp("create_doc", {
+      title: "Reading",
+      markdown: "# Reading\n\n## One\n\na\n\n## Two\n\nb\n\nc\n",
+    });
+    const docId = created.payload.artifact_id as string;
+    const outline = await mcp("read_doc", { artifact_id: docId, outline: true });
+    expect(outline.payload.blocks).toBeUndefined();
+    expect(outline.payload.comments).toBeUndefined();
+    expect(outline.payload.checkpoints).toBeUndefined();
+    expect(outline.payload.outline).toMatchObject([
+      { md: "One", block_count: 1 },
+      { md: "Two", block_count: 2 },
+    ]);
+    const two = outline.payload.outline[1].id as string;
+
+    const section = await mcp("read_doc", { artifact_id: docId, section: two });
+    expect(section.payload.blocks.map((b: { md: string }) => b.md)).toEqual(["Two", "b", "c"]);
+
+    const withAll = await mcp("read_doc", {
+      artifact_id: docId,
+      include: ["comments", "checkpoints"],
+    });
+    expect(withAll.payload.comments).toEqual([]);
+    expect(withAll.payload.checkpoints.length).toBeGreaterThan(0);
+
+    const c = section.payload.blocks[2].id as string;
+    await mcp(
+      "patch_doc",
+      { artifact_id: docId, edits: [{ action: "str_replace", block_id: c, old: "c", new: "see" }] },
+      "human:ken|Ken",
+    );
+    const since = await mcp("read_doc", { artifact_id: docId, since_rev: 0, query: "see" });
+    expect(since.payload.changes).toEqual([{ rev: 1, actor: "Ken", block_ids: [c] }]);
+    expect(since.payload.blocks.map((b: { md: string }) => b.md)).toEqual(["see"]);
+
+    // REST takes the same narrowing as query parameters (what the CLI uses).
+    const rest = (await (await req(`/api/docs/${docId}?format=compact&section=${two}`)).json()) as {
+      blocks: unknown[];
+    };
+    expect(rest.blocks).toHaveLength(3);
+  });
+
+  it("shows an agent's focus to people on the doc until it expires or is cleared", async () => {
+    const created = await mcp("create_doc", { title: "Focus", markdown: "A.\n\nB.\n\nC.\n" });
+    const docId = created.payload.artifact_id as string;
+    const [a, b] = created.payload.blocks as { id: string }[];
+
+    const ws = new WebSocket(`${BASE.replace("http://", "ws://")}/api/docs/${docId}/ws`);
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("WS timeout")), 5000);
+      ws.addEventListener("message", (ev) => {
+        const msg = JSON.parse(String(ev.data)) as Record<string, unknown>;
+        if (msg.type === "init") {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+    });
+    const FOCUS = "focus:agent:claude";
+    const next = (type: string) =>
+      new Promise<Record<string, unknown>>((resolve) => {
+        ws.addEventListener("message", (ev) => {
+          const msg = JSON.parse(String(ev.data)) as Record<string, unknown>;
+          if (msg.type === type && msg.clientId === FOCUS) resolve(msg);
+        });
+      });
+
+    let presence = next("presence");
+    const set = await mcp("set_focus", {
+      artifact_id: docId,
+      from_block_id: a.id,
+      to_block_id: b.id,
+    });
+    expect(set.isError).toBe(false);
+    expect(await presence).toMatchObject({
+      clientId: "focus:agent:claude",
+      actor: { name: "Claude", kind: "agent" },
+      block_ids: [a.id, b.id],
+    });
+    expect((await presence).expires_at).toBeGreaterThan(Date.now());
+
+    // A reader who joins now sees it in init.peers.
+    const ws2 = new WebSocket(`${BASE.replace("http://", "ws://")}/api/docs/${docId}/ws`);
+    const init2 = await new Promise<{ peers: { clientId: string; block_ids: string[] }[] }>(
+      (resolve) => ws2.addEventListener("message", (ev) => resolve(JSON.parse(String(ev.data)))),
+    );
+    ws2.close();
+    expect(init2.peers.find((p) => p.clientId === "focus:agent:claude")?.block_ids).toEqual([
+      a.id,
+      b.id,
+    ]);
+
+    const leave = next("presence_leave");
+    await mcp("set_focus", { artifact_id: docId, block_ids: [] });
+    expect(await leave).toMatchObject({ clientId: "focus:agent:claude" });
+
+    // An edit over HTTP shows its author on the blocks it touched.
+    presence = next("presence");
+    await mcp("patch_doc", {
+      artifact_id: docId,
+      edits: [{ action: "str_replace", block_id: b.id, old: "B", new: "Bee" }],
+    });
+    expect(await presence).toMatchObject({ clientId: "focus:agent:claude", block_ids: [b.id] });
+    ws.close();
   });
 
   it("coalesces consecutive renames by one actor into a single rename checkpoint", async () => {

@@ -3,6 +3,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -98,67 +99,18 @@ func (c *Client) do(method, path string, body any) ([]byte, error) {
 		if msg == "" {
 			msg = res.Status
 		}
-		return nil, fmt.Errorf("artifact: %s", msg)
+		return nil, &HTTPError{Status: res.StatusCode, Msg: msg}
 	}
 	return data, nil
 }
 
-func (c *Client) callMCP(tool string, args map[string]any) ([]byte, error) {
-	payload := map[string]any{
-		"jsonrpc": "2.0",
-		"id":      1,
-		"method":  "tools/call",
-		"params": map[string]any{
-			"name":      tool,
-			"arguments": args,
-		},
-	}
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return nil, err
-	}
-	req, err := http.NewRequest(http.MethodPost, c.BaseURL+"/mcp", bytes.NewReader(raw))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.Token)
-	req.Header.Set("X-Artifact-Actor", c.Actor)
-	req.Header.Set("Content-Type", "application/json")
-	res, err := c.HTTP.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer res.Body.Close()
-	respRaw, err := io.ReadAll(res.Body)
-	if err != nil {
-		return nil, err
-	}
-	var rpc struct {
-		Result struct {
-			IsError bool `json:"isError"`
-			Content []struct {
-				Text string `json:"text"`
-			} `json:"content"`
-		} `json:"result"`
-		Error *struct {
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal(respRaw, &rpc); err != nil {
-		return nil, err
-	}
-	if rpc.Error != nil {
-		return nil, fmt.Errorf("artifact: %s", rpc.Error.Message)
-	}
-	if len(rpc.Result.Content) == 0 {
-		return nil, errors.New("artifact: empty MCP response")
-	}
-	text := rpc.Result.Content[0].Text
-	if rpc.Result.IsError {
-		return nil, fmt.Errorf("artifact: %s", text)
-	}
-	return []byte(text), nil
+// HTTPError is a 4xx/5xx from the server. A 409 (someone else changed the blocks) exits with 3.
+type HTTPError struct {
+	Status int
+	Msg    string
 }
+
+func (e *HTTPError) Error() string { return "artifact: " + e.Msg }
 
 func run(args []string, stdout io.Writer) error {
 	if len(args) == 0 {
@@ -187,8 +139,12 @@ func run(args []string, stdout io.Writer) error {
 		return cmdNew(client, rest, stdout)
 	case "read":
 		return cmdRead(client, rest, stdout)
-	case "patch":
-		return cmdPatch(client, rest, stdout)
+	case "grep":
+		return cmdGrep(client, rest, stdout)
+	case "edit", "insert", "replace", "delete", "move", "apply":
+		return cmdEdit(client, sub, rest, stdout)
+	case "focus":
+		return cmdFocus(client, rest, stdout)
 	case "commit":
 		return cmdCommit(client, rest, stdout)
 	case "history":
@@ -219,7 +175,18 @@ Usage:
   artifact ls [--kind doc|design] [--search <query>]
   artifact new <title> [--file <path.md>]
   artifact read <id> [--format blocks|md|json] [--checkpoint <chk_id>]
-  artifact patch <id> [--block <blk_id> --md <text>] [--insert-after <blk_id> --type <type> --md <text>] [--move <blk_id> --after <target_id>] [--delete <blk_id>] [--base-rev <n>]
+                    [--outline] [--section <blk>] [--from <blk>] [--to <blk>] [--since-rev <n>]
+  artifact grep <id> <text>
+
+  Edits (common flags: --base-rev <n> --force --json; exit 3 when someone else changed the blocks):
+  artifact edit <id> --block <blk> --old <text> --new <text>
+  artifact insert <id> [--after <blk> | --parent <blk>] < section.md
+  artifact replace <id> --from <blk> [--to <blk>] < section.md
+  artifact delete <id> <blk> [--to <blk>]
+  artifact move <id> <blk> [--after <blk>]
+  artifact apply <id> < edits.json
+  artifact focus <id> --from <blk> [--to <blk>] [--ttl <seconds>] | --clear
+
   artifact commit <id> -m <message>
   artifact history <id>
   artifact restore <id> <checkpoint_id>
@@ -236,7 +203,7 @@ func cmdLs(c *Client, args []string, stdout io.Writer) error {
 	kind := fs.String("kind", "", "doc or design")
 	search := fs.String("search", "", "full-text search query")
 	limit := fs.Int("limit", 50, "max items")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	q := url.Values{}
@@ -275,7 +242,7 @@ func cmdLs(c *Client, args []string, stdout io.Writer) error {
 func cmdNew(c *Client, args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("new", flag.ContinueOnError)
 	filePath := fs.String("file", "", "markdown file path")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() < 1 {
@@ -322,22 +289,59 @@ func cmdRead(c *Client, args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("read", flag.ContinueOnError)
 	format := fs.String("format", "blocks", "blocks, md, or json")
 	checkpoint := fs.String("checkpoint", "", "checkpoint id")
-	if err := fs.Parse(args); err != nil {
+	outline := fs.Bool("outline", false, "headings only")
+	section := fs.String("section", "", "heading block id: that section only")
+	from := fs.String("from", "", "first block id")
+	to := fs.String("to", "", "last block id")
+	sinceRev := fs.Int("since-rev", -1, "also list what changed after this rev")
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() < 1 {
 		return errors.New("usage: artifact read <id> [--format blocks|md|json]")
 	}
-	id := fs.Arg(0)
-	apiFmt := *format
-	if apiFmt == "blocks" {
-		apiFmt = "compact"
-	} else if apiFmt == "md" {
-		apiFmt = "markdown"
+	q := url.Values{}
+	if *outline {
+		q.Set("outline", "true")
 	}
-	q := url.Values{"format": {apiFmt}}
-	if *checkpoint != "" {
-		q.Set("checkpoint", *checkpoint)
+	for k, v := range map[string]string{"section": *section, "from": *from, "to": *to} {
+		if v != "" {
+			q.Set(k, v)
+		}
+	}
+	if *sinceRev >= 0 {
+		q.Set("since_rev", fmt.Sprint(*sinceRev))
+	}
+	return readDoc(c, fs.Arg(0), *format, *checkpoint, q, stdout)
+}
+
+func cmdGrep(c *Client, args []string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("grep", flag.ContinueOnError)
+	format := fs.String("format", "blocks", "blocks or json")
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	if fs.NArg() < 2 {
+		return errors.New("usage: artifact grep <id> <text>")
+	}
+	return readDoc(c, fs.Arg(0), *format, "", url.Values{"query": {fs.Arg(1)}}, stdout)
+}
+
+func readDoc(c *Client, id, format, checkpoint string, q url.Values, stdout io.Writer) error {
+	apiFmt, ok := map[string]string{"blocks": "compact", "md": "markdown", "json": "json"}[format]
+	if !ok {
+		return fmt.Errorf("artifact: --format must be blocks, md or json, not %q", format)
+	}
+	if format == "json" {
+		for _, k := range []string{"outline", "section", "from", "to", "query"} {
+			if q.Has(k) {
+				apiFmt = "compact" // narrowing works on compact blocks only
+			}
+		}
+	}
+	q.Set("format", apiFmt)
+	if checkpoint != "" {
+		q.Set("checkpoint", checkpoint)
 	}
 	raw, err := c.do(http.MethodGet, "/docs/"+url.PathEscape(id)+"?"+q.Encode(), nil)
 	if err != nil {
@@ -353,7 +357,7 @@ func cmdRead(c *Client, args []string, stdout io.Writer) error {
 		fmt.Fprint(stdout, res.Markdown)
 		return nil
 	}
-	if *format == "json" {
+	if format == "json" {
 		var buf bytes.Buffer
 		_ = json.Indent(&buf, raw, "", "  ")
 		fmt.Fprintln(stdout, buf.String())
@@ -371,11 +375,26 @@ func cmdRead(c *Client, args []string, stdout io.Writer) error {
 			Headers []string       `json:"headers"`
 			Rows    [][]string     `json:"rows"`
 		} `json:"blocks"`
+		Outline []struct {
+			ID         string `json:"id"`
+			Level      int    `json:"level"`
+			MD         string `json:"md"`
+			BlockCount int    `json:"block_count"`
+		} `json:"outline"`
+		Changes []struct {
+			Rev      int      `json:"rev"`
+			Actor    string   `json:"actor"`
+			BlockIDs []string `json:"block_ids"`
+		} `json:"changes"`
+		ChangesNote string `json:"changes_note"`
 	}
 	if err := json.Unmarshal(raw, &res); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "# %s (%s, rev=%d)\n", res.Title, res.ArtifactID, res.Rev)
+	for _, h := range res.Outline {
+		fmt.Fprintf(stdout, "%s[%s] %s (%d blocks)\n", strings.Repeat("  ", max(h.Level-1, 0)), h.ID, h.MD, h.BlockCount)
+	}
 	for _, b := range res.Blocks {
 		if b.Type == "table" {
 			fmt.Fprintf(stdout, "[%s] (table %d rows)\n", b.ID, len(b.Rows)+len(b.Headers))
@@ -383,84 +402,226 @@ func cmdRead(c *Client, args []string, stdout io.Writer) error {
 			fmt.Fprintf(stdout, "[%s] (%s) %s\n", b.ID, b.Type, b.MD)
 		}
 	}
+	for _, ch := range res.Changes {
+		fmt.Fprintf(stdout, "~ rev=%d %s: %s\n", ch.Rev, ch.Actor, strings.Join(ch.BlockIDs, " "))
+	}
+	if res.ChangesNote != "" {
+		fmt.Fprintf(stdout, "~ %s\n", res.ChangesNote)
+	}
 	return nil
 }
 
-func cmdPatch(c *Client, args []string, stdout io.Writer) error {
-	fs := flag.NewFlagSet("patch", flag.ContinueOnError)
-	blockID := fs.String("block", "", "target block id for replace")
-	insertAfter := fs.String("insert-after", "", "insert new block after this block id")
-	moveID := fs.String("move", "", "block id to move")
-	afterID := fs.String("after", "", "target block id for move")
-	deleteID := fs.String("delete", "", "block id to delete")
-	blockType := fs.String("type", "paragraph", "block type for insert")
-	md := fs.String("md", "", "inline markdown content")
-	baseRev := fs.Int("base-rev", -1, "base rev for OT merge")
-	if err := fs.Parse(args); err != nil {
+func cmdEdit(c *Client, action string, args []string, stdout io.Writer) error {
+	fs := flag.NewFlagSet(action, flag.ContinueOnError)
+	baseRev := fs.Int("base-rev", -1, "rev you last read: fail with exit 3 if someone changed these blocks since")
+	force := fs.Bool("force", false, "overwrite even if someone changed the blocks")
+	asJSON := fs.Bool("json", false, "print the server response")
+	block := fs.String("block", "", "block id")
+	old := fs.String("old", "", "text to replace (must occur once)")
+	newText := fs.String("new", "", "replacement text")
+	after := fs.String("after", "", "place after this block id")
+	parent := fs.String("parent", "", "append as children of this block id")
+	from := fs.String("from", "", "first block id")
+	to := fs.String("to", "", "last block id")
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
-	if fs.NArg() < 1 {
-		return errors.New("usage: artifact patch <id> --block <blk_id> --md <text>")
+	usage := map[string]string{
+		"edit":    "<id> --block <blk> --old <text> --new <text>",
+		"insert":  "<id> [--after <blk> | --parent <blk>] < section.md",
+		"replace": "<id> --from <blk> [--to <blk>] < section.md",
+		"delete":  "<id> <blk> [--to <blk>]",
+		"move":    "<id> <blk> [--after <blk>]",
+		"apply":   "<id> < edits.json",
+	}[action]
+	need := 1
+	if action == "delete" || action == "move" {
+		need = 2
+	}
+	if fs.NArg() < need {
+		return fmt.Errorf("usage: artifact %s %s", action, usage)
 	}
 	id := fs.Arg(0)
 
 	var edits []map[string]any
-	if *blockID != "" {
-		edits = append(edits, map[string]any{
-			"action":   "replace",
-			"block_id": *blockID,
-			"md":       *md,
-		})
-	}
-	if *insertAfter != "" {
-		edits = append(edits, map[string]any{
-			"action":         "insert_after",
-			"after_block_id": *insertAfter,
-			"type":           *blockType,
-			"md":             *md,
-		})
-	}
-	if *moveID != "" {
-		edits = append(edits, map[string]any{
-			"action":         "move",
-			"block_id":       *moveID,
-			"after_block_id": *afterID,
-		})
-	}
-	if *deleteID != "" {
-		edits = append(edits, map[string]any{
-			"action":   "delete",
-			"block_id": *deleteID,
-		})
-	}
-	if len(edits) == 0 {
-		return errors.New("artifact patch: specify --block, --insert-after, --move, or --delete")
+	switch action {
+	case "edit":
+		if *block == "" || *old == "" {
+			return fmt.Errorf("usage: artifact edit %s", usage)
+		}
+		edits = []map[string]any{{"action": "str_replace", "block_id": *block, "old": *old, "new": *newText}}
+	case "insert", "replace":
+		md, err := stdinText()
+		if err != nil {
+			return err
+		}
+		if action == "insert" {
+			e := map[string]any{"action": "insert_markdown", "markdown": md}
+			if *after != "" {
+				e["after_block_id"] = *after
+			}
+			if *parent != "" {
+				e["parent_id"] = *parent
+			}
+			edits = []map[string]any{e}
+		} else {
+			if *from == "" {
+				return fmt.Errorf("usage: artifact replace %s", usage)
+			}
+			edits = []map[string]any{{"action": "replace_range", "from_block_id": *from, "to_block_id": cmp.Or(*to, *from), "markdown": md}}
+		}
+	case "delete":
+		e := map[string]any{"action": "delete", "block_id": fs.Arg(1)}
+		if *to != "" {
+			e["to_block_id"] = *to
+		}
+		edits = []map[string]any{e}
+	case "move":
+		e := map[string]any{"action": "move", "block_id": fs.Arg(1)}
+		if *after != "" {
+			e["after_block_id"] = *after
+		}
+		edits = []map[string]any{e}
+	case "apply":
+		raw, err := stdinText()
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal([]byte(raw), &edits); err != nil {
+			return fmt.Errorf("artifact apply: stdin must be a JSON array of edits: %w", err)
+		}
 	}
 
-	mcpArgs := map[string]any{
-		"artifact_id": id,
-		"edits":       edits,
-	}
+	body := map[string]any{"edits": edits, "force": *force}
 	if *baseRev >= 0 {
-		mcpArgs["base_rev"] = *baseRev
+		body["base_rev"] = *baseRev
 	}
-	raw, err := c.callMCP("patch_doc", mcpArgs)
+	raw, err := c.do(http.MethodPost, "/docs/"+url.PathEscape(id)+"/edits", body)
 	if err != nil {
 		return err
 	}
+	if *asJSON {
+		return printJSON(stdout, raw)
+	}
 	var res struct {
-		Rev   int    `json:"rev"`
-		Title string `json:"title"`
+		Rev     int `json:"rev"`
+		Changed []struct {
+			ID string `json:"id"`
+		} `json:"changed"`
+		Deleted    []string `json:"deleted"`
+		Concurrent []struct {
+			BlockID string `json:"block_id"`
+			Actor   string `json:"actor"`
+		} `json:"concurrent"`
+	}
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return err
+	}
+	ids := make([]string, len(res.Changed))
+	for i, b := range res.Changed {
+		ids[i] = b.ID
+	}
+	fmt.Fprintf(stdout, "rev=%d changed=%s deleted=%s\n", res.Rev, strings.Join(ids, ","), strings.Join(res.Deleted, ","))
+	for _, cc := range res.Concurrent {
+		fmt.Fprintf(stdout, "also changed by %s: %s (read it again)\n", cc.Actor, cc.BlockID)
+	}
+	return nil
+}
+
+func cmdFocus(c *Client, args []string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("focus", flag.ContinueOnError)
+	from := fs.String("from", "", "first block id")
+	to := fs.String("to", "", "last block id (default: --from)")
+	ttl := fs.Int("ttl", 60, "seconds until the marker disappears")
+	clear := fs.Bool("clear", false, "remove the marker")
+	asJSON := fs.Bool("json", false, "print the server response")
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	if fs.NArg() < 1 || (*from == "") == !*clear {
+		return errors.New("usage: artifact focus <id> --from <blk> [--to <blk>] [--ttl <seconds>] | --clear")
+	}
+	body := map[string]any{"block_ids": []string{}}
+	if !*clear {
+		body = map[string]any{"from_block_id": *from, "to_block_id": cmp.Or(*to, *from), "ttl_seconds": *ttl}
+	}
+	raw, err := c.do(http.MethodPost, "/docs/"+url.PathEscape(fs.Arg(0))+"/focus", body)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return printJSON(stdout, raw)
+	}
+	if *clear {
+		fmt.Fprintln(stdout, "focus cleared")
+		return nil
+	}
+	var res struct {
+		Focus struct {
+			BlockIDs []string `json:"block_ids"`
+		} `json:"focus"`
 	}
 	_ = json.Unmarshal(raw, &res)
-	fmt.Fprintf(stdout, "patched %s -> rev=%d\n", id, res.Rev)
+	fmt.Fprintf(stdout, "focus %s for %ds\n", strings.Join(res.Focus.BlockIDs, ","), *ttl)
 	return nil
+}
+
+// stdinText reads piped stdin; it refuses a terminal so a command never hangs waiting for input.
+func stdinText() (string, error) {
+	if stat, _ := os.Stdin.Stat(); stat == nil || stat.Mode()&os.ModeCharDevice != 0 {
+		return "", errors.New("artifact: pipe the content on stdin")
+	}
+	b, err := io.ReadAll(os.Stdin)
+	return string(b), err
+}
+
+func printJSON(w io.Writer, raw []byte) error {
+	var buf bytes.Buffer
+	if err := json.Indent(&buf, raw, "", "  "); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintln(w, buf.String())
+	return err
+}
+
+// parseFlags lets flags follow positional args (`read <id> --format md`): flag.Parse alone stops at
+// the first positional and silently ignores every flag after it.
+func parseFlags(fs *flag.FlagSet, args []string) error {
+	var flags, pos []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			pos = append(pos, args[i+1:]...)
+			break
+		}
+		if len(a) < 2 || a[0] != '-' {
+			pos = append(pos, a)
+			continue
+		}
+		flags = append(flags, a)
+		name := strings.TrimLeft(a, "-")
+		if strings.Contains(name, "=") {
+			continue
+		}
+		f := fs.Lookup(name)
+		if f == nil {
+			continue // fs.Parse reports it
+		}
+		if b, ok := f.Value.(interface{ IsBoolFlag() bool }); ok && b.IsBoolFlag() {
+			continue
+		}
+		if i+1 < len(args) {
+			i++
+			flags = append(flags, args[i])
+		}
+	}
+	return fs.Parse(append(append(flags, "--"), pos...))
 }
 
 func cmdCommit(c *Client, args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("commit", flag.ContinueOnError)
 	msg := fs.String("m", "", "checkpoint message")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() < 1 || *msg == "" {
@@ -539,7 +700,7 @@ func cmdRestore(c *Client, args []string, stdout io.Writer) error {
 func cmdComments(c *Client, args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("comments", flag.ContinueOnError)
 	openOnly := fs.Bool("open", false, "only open threads")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() < 1 {
@@ -588,7 +749,7 @@ func cmdCommentAdd(c *Client, args []string, stdout io.Writer) error {
 	blockID := fs.String("block", "", "block id")
 	quote := fs.String("quote", "", "quoted snippet")
 	body := fs.String("m", "", "comment body")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() < 1 || *blockID == "" || *body == "" {
@@ -616,7 +777,7 @@ func cmdCommentAdd(c *Client, args []string, stdout io.Writer) error {
 func cmdCommentReply(c *Client, args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("comment-reply", flag.ContinueOnError)
 	body := fs.String("m", "", "reply body")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() < 2 || *body == "" {
@@ -637,7 +798,7 @@ func cmdCommentReply(c *Client, args []string, stdout io.Writer) error {
 func cmdCommentResolve(c *Client, args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("comment-resolve", flag.ContinueOnError)
 	reopen := fs.Bool("reopen", false, "reopen thread")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() < 2 {
@@ -666,7 +827,7 @@ func cmdShare(c *Client, args []string, stdout io.Writer) error {
 	edit := fs.Bool("edit", false, "share link as editor")
 	off := fs.Bool("off", false, "disable share link")
 	rotate := fs.Bool("rotate", false, "rotate share token")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() < 1 {
@@ -710,7 +871,7 @@ func cmdDesignPublish(c *Client, args []string, stdout io.Writer) error {
 	id := fs.String("id", "", "existing design id")
 	base := fs.String("base", "", "base version id")
 	title := fs.String("title", "", "design title")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() < 1 {
@@ -755,6 +916,10 @@ func cmdDesignPublish(c *Client, args []string, stdout io.Writer) error {
 func main() {
 	if err := run(os.Args[1:], os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)
+		var he *HTTPError
+		if errors.As(err, &he) && he.Status == http.StatusConflict {
+			os.Exit(3)
+		}
 		os.Exit(1)
 	}
 }

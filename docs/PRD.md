@@ -51,4 +51,4 @@ Artifact Server v2 is a self-hosted, Google Docs / Notion-style block-based coll
 - **Floating Selection Toolbar**: Dark pill toolbar above text selection with Add Comment (`💬`), block type (`tT`), `B/I/U/S/{}`, color, clear formatting, alignment, and link.
 - **`@` Mentions**: `SuggestionMenuController` (`triggerCharacter="@"`) inserting clickable `@Title` chips and updating D1 backlinks.
 - **Share & Export Popover**: `Only you` vs `Anyone with the link` (`Can view` / `Can comment` / `Can edit`), instant token reset/revocation, plus `.md` download and print-stylesheet vector PDF export.
-- **CLI (`artifact`)**: `ls`, `new`, `read`, `patch`, `commit`, `history`, `restore`, `comments`, `comment-add`, `comment-reply`, `comment-resolve`, `share`, `design-publish`.
+- **CLI (`artifact`)**: `ls`, `new`, `read`, `grep`, `edit`, `insert`, `replace`, `delete`, `move`, `apply`, `focus`, `commit`, `history`, `restore`, `comments`, `comment-add`, `comment-reply`, `comment-resolve`, `share`, `design-publish`.
