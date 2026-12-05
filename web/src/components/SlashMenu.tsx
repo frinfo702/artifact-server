@@ -321,7 +321,10 @@ export function GroupedSlashMenu({
 }: SuggestionMenuProps<SlashItem>) {
   const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    menu.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+    // The row's wrapper, so a group's first row brings its header into view too.
+    menu.current
+      ?.querySelector('[aria-selected="true"]')
+      ?.parentElement?.scrollIntoView({ block: "nearest" });
   }, [selectedIndex]);
   if (!items.length) {
     return (
@@ -351,7 +354,7 @@ export function GroupedSlashMenu({
               onClick={() => onItemClick?.(s)}
             >
               <span className="sg-icon">
-                <Icon size={15} strokeWidth={1.75} aria-hidden />
+                <Icon size={13} strokeWidth={1.75} aria-hidden />
               </span>
               <span className="sg-name">{s.item.name}</span>
               {s.item.md && <code className="sg-md">{s.item.md}</code>}
