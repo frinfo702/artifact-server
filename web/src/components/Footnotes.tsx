@@ -215,8 +215,10 @@ function Ref({ label }: { label: string }) {
         onBlur={() => hide(true)}
         onMouseDown={(e) => e.preventDefault()}
         onClick={(e) => {
+          // Jump to the note in place, like GitHub; the hover card stays the preview.
           e.stopPropagation();
-          open ? hide(false) : show(false);
+          hide(false);
+          flash(document.querySelector(`.fn-note[data-label="${CSS.escape(label)}"]`));
         }}
       >
         {info?.n ?? "?"}

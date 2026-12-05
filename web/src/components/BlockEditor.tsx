@@ -47,6 +47,7 @@ import {
   blocksToTree,
   type BlockTreeNode,
   isTableContent,
+  markdownToBlocks,
   normalizeBlockProps,
 } from "@artifact/core";
 import { ChevronDown, Eraser, GripVertical, MessageSquarePlus, Plus } from "lucide-react";
@@ -418,6 +419,17 @@ export function BlockEditor({
     },
     [docKey],
   );
+
+  // BlockNote pastes Markdown through its own remark HTML, which turns footnotes into plain links
+  // (they open a new tab, back-links read "↩2"). Use our GFM import instead, the same one docs load with.
+  useEffect(() => {
+    editor.pasteMarkdown = (md: string) => {
+      const { title, blocks } = markdownToBlocks(md);
+      const bn = blocks.length ? coreBlocksToBn(blocks) : [];
+      if (title) bn.unshift({ type: "heading", props: { level: 1 }, content: title });
+      editor.pasteHTML(editor.blocksToFullHTML(bn), true);
+    };
+  }, [editor]);
 
   // Footnote numbers and texts, shared by refs and notes; recomputed whenever the doc changes.
   const refreshFootnotes = useCallback(
