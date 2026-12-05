@@ -958,6 +958,19 @@ body {
 }
 .artifact-math-editor textarea { field-sizing: content; max-height: 160px; }
 .bn-toggle-wrapper:has(> .artifact-toggle-style) { width: 100%; }
+/* Image resize handles: a quiet hairline pill instead of BlockNote's solid black bar. A dark fill with
+   a faint light ring reads on light and dark images alike; the ::before keeps a 16px-wide grab area. */
+[data-file-block] .bn-visual-media-wrapper > .bn-resize-handle {
+  width: 4px; height: min(40px, 40%); min-height: 20px;
+  border: 0; border-radius: 999px;
+  background: rgba(0, 0, 0, 0.28);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55);
+  transition: opacity 150ms ease, background-color 150ms ease;
+  @starting-style { opacity: 0; }
+}
+[data-file-block] .bn-visual-media-wrapper > .bn-resize-handle::before { content: ""; position: absolute; inset: -6px -6px; }
+[data-file-block] .bn-visual-media-wrapper > .bn-resize-handle:hover,
+[data-file-block] .bn-visual-media-wrapper > .bn-resize-handle:active { background: rgba(0, 0, 0, 0.55); }
 /* Edit mode: a broken image says so and shows its URL, so it can be fixed (the caption keeps the alt). */
 .bn-visual-media-wrapper[data-broken] {
   display: flex; flex-direction: column; align-items: stretch; gap: 2px;
