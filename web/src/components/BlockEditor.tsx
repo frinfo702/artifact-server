@@ -58,6 +58,7 @@ import { CodeBlock } from "./CodeBlock";
 import { Footnote, FootnoteRef, collectFootnotes, setFootnoteNotes } from "./Footnotes";
 import { ImageBlock } from "./ImageBlock";
 import { InlineMath } from "./InlineMath";
+import { MarkdownInputRules, markdownPasteHandler } from "./MarkdownInput";
 import { NumberedListBlock } from "./NumberedList";
 import { Kbd, Sub, Sup } from "./marks";
 import { GroupedSlashMenu, slashItems } from "./SlashMenu";
@@ -412,6 +413,8 @@ export function BlockEditor({
       schema,
       initialContent: initialBn,
       uploadFile: api.uploadBlob,
+      pasteHandler: markdownPasteHandler(coreBlocksToBn),
+      extensions: [MarkdownInputRules],
     },
     [docKey],
   );
