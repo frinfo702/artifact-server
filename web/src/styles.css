@@ -561,8 +561,6 @@ body {
 .bn-editor[contenteditable="true"] .artifact-preview-out { cursor: text; }
 .artifact-preview-out .katex-display { margin: 0; }
 .artifact-preview-out .katex-display > .katex { text-align: center; }
-.artifact-preview[data-align="left"] .artifact-preview-out .katex-display > .katex { text-align: left; }
-.artifact-preview[data-align="left"] .artifact-preview-out[data-empty] { text-align: left; }
 .artifact-preview-out[data-empty] { text-align: center; }
 .artifact-preview-out:has(> svg) { display: flex; justify-content: center; }
 .artifact-preview-out > svg { max-width: 100%; height: auto; }

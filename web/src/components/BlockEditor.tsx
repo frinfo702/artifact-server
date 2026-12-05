@@ -198,7 +198,7 @@ function columnAlign(id: string, cells: any[] | undefined): Pick<TableContent, "
 
 // Props our block wrappers add, dropped when at their default so ordinary blocks don't carry them.
 const ADDED_DEFAULTS: Record<string, Record<string, unknown>> = {
-  codeBlock: { align: "center", view: "sheet" },
+  codeBlock: { view: "sheet" },
   toggleListItem: { style: "chevron" },
   image: { href: "", darkUrl: "", view: "bare" },
 };
