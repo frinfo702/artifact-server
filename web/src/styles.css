@@ -901,25 +901,26 @@ body {
 
 /* Slash menu (Grouped) */
 .sg-menu {
-  width: 300px;
+  width: 260px;
   max-height: 340px;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 4px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: #fff;
   font-family: var(--sans);
   color: var(--ink);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(0, 0, 0, 0.1), 0 2px 6px rgba(0, 0, 0, 0.05);
 }
-.sg-group { padding: 9px 8px 4px; font-size: 11px; font-weight: 500; color: var(--ink-muted); }
-.sg-option { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; border-radius: 6px; font-size: 14px; cursor: pointer; user-select: none; }
+.sg-group { padding: 6px 6px 2px; font-size: 11px; font-weight: 500; color: var(--ink-muted); }
+.sg-option { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 6px; border-radius: 5px; font-size: 13px; cursor: pointer; user-select: none; }
+@media (pointer: coarse) { .sg-option { height: 32px; } }
 .sg-option[aria-selected="true"] { background: rgba(0, 0, 0, 0.05); }
 @media (hover: hover) and (pointer: fine) { .sg-option:hover { background: rgba(0, 0, 0, 0.035); } }
-.sg-icon { display: grid; place-items: center; flex-shrink: 0; width: 22px; height: 22px; border-radius: 5px; background: rgba(0, 0, 0, 0.04); color: rgba(17, 17, 17, 0.7); }
+.sg-icon { display: grid; place-items: center; flex-shrink: 0; width: 18px; height: 18px; border-radius: 4px; background: rgba(0, 0, 0, 0.04); color: rgba(17, 17, 17, 0.7); }
 .sg-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sg-md { flex-shrink: 0; white-space: nowrap; font: 11.5px var(--mono); color: var(--ink-muted); }
-.sg-empty { display: flex; justify-content: space-between; gap: 16px; padding: 12px 14px; font-size: 13px; color: var(--ink-muted); }
+.sg-md { flex-shrink: 0; white-space: nowrap; font: 11px var(--mono); color: var(--ink-muted); }
+.sg-empty { display: flex; justify-content: space-between; gap: 16px; padding: 8px 10px; font-size: 13px; color: var(--ink-muted); }
 .sg-empty span { color: rgba(0, 0, 0, 0.3); white-space: nowrap; }
 /* Toggle chevron: muted until hovered or open, turns on open. */
 .bn-toggle-button { color: var(--ink-muted); border-radius: 5px; transition: transform 150ms var(--ease-out), color 150ms ease-out, background-color 150ms ease-out; }
