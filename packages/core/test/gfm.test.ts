@@ -9,6 +9,7 @@ import {
   inlineMarkdownToNodes,
   inlineNodesToMarkdown,
   markdownToBlocks,
+  normalizeBlockProps,
 } from "../src/index.js";
 
 type Shape = { type: string; props: Record<string, unknown>; content: unknown; children?: Shape[] };
@@ -107,9 +108,19 @@ describe("block constructs", () => {
     );
     expect(blocks.map((b) => b.props)).toEqual([
       { language: "math" },
-      { language: "math", align: "left" },
+      { language: "math" },
       { language: "mermaid", view: "split" },
     ]);
+  });
+
+  it("drops the retired math align prop on load and export", () => {
+    const stored = { language: "math", align: "left" };
+    expect(normalizeBlockProps("codeBlock", stored)).toEqual({ language: "math" });
+    const block = {
+      ...markdownToBlocks("$$\ny\n$$").blocks[0],
+      props: stored,
+    };
+    expect(blocksToMarkdown("t", [block])).toContain("$$\ny\n$$");
   });
 
   it("reads <details> written on one line or across blocks", () => {

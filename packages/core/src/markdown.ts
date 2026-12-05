@@ -635,7 +635,8 @@ function block(
       const props: Record<string, unknown> = {};
       const lang = codeLanguage(node.lang ?? "");
       if (lang) props.language = lang;
-      for (const m of (node.meta ?? "").matchAll(/\b(align|view)=([\w-]+)/g)) props[m[1]] = m[2];
+      const view = /\bview=([\w-]+)/.exec(node.meta ?? "")?.[1];
+      if (view) props.view = view;
       add(ctx, cur, "codeBlock", props, node.value ? [{ type: "text", text: node.value }] : []);
       return;
     }
@@ -821,10 +822,7 @@ function renderBlock(n: BlockTreeNode, marker: string): string[] {
         ? n.content.map((c) => (c.type === "text" ? c.text : "")).join("")
         : "";
       const lang = String(n.props.language ?? "");
-      const meta = (["align", "view"] as const)
-        .filter((k) => n.props[k] !== undefined)
-        .map((k) => ` ${k}=${String(n.props[k])}`)
-        .join("");
+      const meta = n.props.view !== undefined ? ` view=${String(n.props.view)}` : "";
       const body = code ? code.split("\n") : [];
       if (lang === "math" && !meta && !/^\s*\$\$/m.test(code)) own = ["$$", ...body, "$$"];
       else {
