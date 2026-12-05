@@ -643,8 +643,13 @@ body {
 .artifact-code-seg > .artifact-code-tool { min-width: 26px; height: 24px; padding: 0 7px; font: 500 12px / 1 var(--sans); }
 .artifact-code-seg > .artifact-code-tool[aria-pressed="true"] { background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
 
-/* Read mode: no strikethrough on done tasks, no placeholder text in empty blocks. */
+/* Done tasks fade instead of being struck through. Toggling re-creates .bn-block-content, so the color
+   lives on the surviving .bn-block where it can transition; nested blocks keep full ink. */
+.bn-block:has(> .bn-block-content[data-content-type="checkListItem"]) { transition: color 150ms ease; }
+.bn-block:has(> .bn-block-content[data-content-type="checkListItem"][data-checked="true"]) { color: var(--ink-muted); }
+.bn-block:has(> .bn-block-content[data-content-type="checkListItem"][data-checked="true"]) > .bn-block-group { color: var(--ink); }
 .bn-block-content[data-content-type="checkListItem"][data-checked="true"] .bn-inline-content { text-decoration: none; }
+/* Read mode: no placeholder text in empty blocks. */
 .bn-editor[contenteditable="false"] .bn-inline-content::before { content: none !important; }
 
 /* Inline marks: <kbd> as a raised key, sub/sup that don't push lines apart. */
