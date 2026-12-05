@@ -729,7 +729,7 @@ body {
 }
 .fn-ref > button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .fn-ref > button:active { transform: scale(0.94); }
-.fn-ref > button[aria-expanded="true"] { background: rgba(43, 95, 180, 0.1); }
+.fn-ref > button[aria-describedby] { background: rgba(43, 95, 180, 0.1); }
 @media (hover: hover) and (pointer: fine) {
   .fn-ref > button:hover { background: rgba(43, 95, 180, 0.08); }
 }

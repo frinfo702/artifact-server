@@ -207,7 +207,6 @@ function Ref({ label }: { label: string }) {
         ref={btn}
         type="button"
         aria-label={`Footnote ${info?.n ?? label}`}
-        aria-expanded={!!open}
         aria-describedby={open ? cardId : undefined}
         onPointerEnter={(e) => e.pointerType === "mouse" && show(true)}
         onPointerLeave={(e) => e.pointerType === "mouse" && hide(true)}
@@ -215,8 +214,14 @@ function Ref({ label }: { label: string }) {
         onBlur={() => hide(true)}
         onMouseDown={(e) => e.preventDefault()}
         onClick={(e) => {
+          // Jump to the note in place, like GitHub; the hover card stays the preview.
           e.stopPropagation();
-          open ? hide(false) : show(false);
+          hide(false);
+          const note = document.querySelector(`.fn-note[data-label="${CSS.escape(label)}"]`);
+          flash(note);
+          // Keyboard (Enter/Space): carry focus to the note too, so Tab and screen readers follow.
+          if (e.detail === 0)
+            note?.querySelector<HTMLElement>(".fn-back")?.focus({ preventScroll: true });
         }}
       >
         {info?.n ?? "?"}
@@ -259,7 +264,13 @@ function BackLink({ label }: { label: string }) {
       aria-label="Back to reference"
       title="Back to reference"
       onMouseDown={(e) => e.preventDefault()}
-      onClick={() => flash(document.querySelector(`[data-fn-ref="${CSS.escape(label)}"] > button`))}
+      onClick={(e) => {
+        const ref = document.querySelector<HTMLElement>(
+          `[data-fn-ref="${CSS.escape(label)}"] > button`,
+        );
+        flash(ref);
+        if (e.detail === 0) ref?.focus({ preventScroll: true });
+      }}
     >
       ↩
     </button>
