@@ -68,7 +68,7 @@ export function ListPage() {
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search titles and content (FTS5)..."
+          placeholder="Search titles and content..."
           className="w-full rounded-xl border border-black/10 bg-white py-2 pl-9 pr-3 text-xs text-neutral-900 outline-none focus:border-black/25"
         />
       </div>
