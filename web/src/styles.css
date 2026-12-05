@@ -958,16 +958,15 @@ body {
 }
 .artifact-math-editor textarea { field-sizing: content; max-height: 160px; }
 .bn-toggle-wrapper:has(> .artifact-toggle-style) { width: 100%; }
+/* Edit mode: a broken image says so and shows its URL, so it can be fixed (the caption keeps the alt). */
+.bn-visual-media-wrapper[data-broken] {
+  display: flex; flex-direction: column; align-items: stretch; gap: 2px;
+  min-width: min(240px, 100%); max-width: 100%; padding: 10px 12px;
+  border-radius: 6px; background: #f3f3f1; line-height: 1.45;
+}
 .bn-visual-media-wrapper[data-broken] > img { display: none; }
-.bn-visual-media-wrapper[data-broken]::before {
-  content: "Image failed to load";
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 72px;
-  min-width: 200px;
-  border: 1px dashed rgba(0, 0, 0, 0.2);
-  border-radius: 6px;
-  font-size: 13px;
-  color: var(--ink-muted);
+.bn-visual-media-wrapper[data-broken]::before { content: "Image failed to load"; font-size: 13px; font-weight: 500; color: var(--ink); }
+.bn-visual-media-wrapper[data-broken]::after {
+  content: attr(data-broken); font: 12px / 1.45 var(--mono); color: var(--ink-muted); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; /* a pasted data: URI can be huge */
 }
