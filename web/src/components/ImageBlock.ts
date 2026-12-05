@@ -234,9 +234,10 @@ export function ImageBlock() {
     // A broken image becomes a placeholder naming the URL (the caption below keeps the alt),
     // instead of the browser's broken icon plus its alt text.
     const media = view.dom.querySelector<HTMLImageElement>("img.bn-visual-media");
+    const shown = String(props.url).slice(0, 300); // a pasted data: URI can be huge
     media?.addEventListener(
       "error",
-      () => media.parentElement?.setAttribute("data-broken", String(props.url)),
+      () => media.parentElement?.setAttribute("data-broken", shown),
       { once: true },
     );
     // Edit mode: pick the read-mode look from a control on the image.
