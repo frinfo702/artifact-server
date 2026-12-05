@@ -43,8 +43,9 @@
     "APP_ORIGIN": "http://localhost:8787",
     "CONTENT_ORIGIN": "http://localhost:8787"
   },
-  // Deployed by infra/setup.sh, which renders wrangler.production.jsonc from
-  // this file with every REPLACE_<name> set to `terraform output <name>`.
+  // infra/deploy.sh renders wrangler.production.jsonc from this file, setting
+  // each REPLACE_<name> from the upper-case environment variable of the same
+  // name: a Terraform output, see infra/setup.sh.
   // Bindings and vars are not inherited by an env, so they are repeated here.
   "env": {
     "production": {

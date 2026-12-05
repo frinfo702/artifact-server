@@ -20,9 +20,13 @@
     "db:seed": "bun scripts/seed.ts",
     "db:reset": "rm -rf .wrangler/state && bun run db:migrate",
     "cli:build": "cd cli && go build -o bin/artifact .",
-    "test": "bun --filter @artifact/core test && bun --filter artifact-server-worker test"
+    "format": "biome format --write && gofmt -w cli",
+    "format:check": "biome format && [ -z \"$(gofmt -l cli)\" ]",
+    "lint": "biome lint && cd cli && go vet ./...",
+    "test": "bun --filter @artifact/core test && bun --filter artifact-server-worker test && cd cli && go test ./..."
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
     "typescript": "^5.9.3",
     "vitest": "^3.2.4",
     "wrangler": "^4.46.0"

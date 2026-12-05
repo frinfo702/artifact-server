@@ -16,7 +16,7 @@ cli/artifact
 infra/.terraform/
 infra/*.tfstate*
 infra/*.tfvars
-# Rendered by infra/setup.sh from wrangler.jsonc + terraform output
+# Rendered by infra/deploy.sh from wrangler.jsonc + Terraform outputs
 wrangler.production.jsonc
 
 # Personal agent config (points at a private MCP server)

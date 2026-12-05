@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Provision Cloudflare with Terraform, then deploy the Worker with wrangler.
-# Safe to re-run: every run applies Terraform, applies new D1 migrations and
-# redeploys.
+# Provision Cloudflare with Terraform, then deploy with infra/deploy.sh.
+# Safe to re-run: every run applies Terraform, then deploys.
 #
 #   infra/setup.sh [terraform apply flags, e.g. -auto-approve]   # asks for the API token
 #
@@ -18,9 +17,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-for cmd in terraform bun openssl; do
-  command -v "$cmd" >/dev/null || { echo "setup: $cmd not found" >&2; exit 1; }
-done
+command -v terraform >/dev/null || { echo "setup: terraform not found" >&2; exit 1; }
 # Asked without echo so the token stays out of shell history and scrollback.
 if [[ -z ${CLOUDFLARE_API_TOKEN:-} ]]; then
   read -rsp "Cloudflare API token (permissions: see the top of infra/setup.sh): " CLOUDFLARE_API_TOKEN
@@ -29,8 +26,6 @@ if [[ -z ${CLOUDFLARE_API_TOKEN:-} ]]; then
 fi
 
 tf() { terraform -chdir=infra "$@"; }
-# Rendered below from wrangler.jsonc; it sits next to it so relative paths hold.
-wr() { bunx wrangler "$@" --config wrangler.production.jsonc --env production; }
 
 # ask VAR "prompt": $VAR from the environment, else read from the terminal.
 ask() {
@@ -64,38 +59,8 @@ fi
 tf init -input=false
 tf apply "$@"
 
-cfg=$(<wrangler.jsonc)
+# deploy.sh reads the outputs from the environment, in upper case.
 for k in app_host content_host mcp_host d1_database_id cf_access_aud cf_access_mcp_aud cf_access_team_domain; do
-  cfg=${cfg//REPLACE_$k/$(tf output -raw "$k")}
+  export "$(tr '[a-z]' '[A-Z]' <<<"$k")=$(tf output -raw "$k")"
 done
-if [[ $cfg == *REPLACE_[a-z]* ]]; then
-  echo "setup: wrangler.jsonc has a REPLACE_ value with no Terraform output:" >&2
-  grep -oE 'REPLACE_[a-z_]+' <<<"$cfg" | sort -u >&2
-  exit 1
-fi
-printf '%s\n' "$cfg" >wrangler.production.jsonc
-
-bun install
-bun run build
-wr d1 migrations apply artifact-server --remote
-
-# The Worker does not exist before the first deploy, so a failed list means "no secret".
-new_token=
-if [[ ${ROTATE_TOKEN:-} == 1 || $(wr secret list 2>/dev/null || true) != *ARTIFACT_TOKEN* ]]; then
-  new_token=$(openssl rand -hex 32)
-  secrets=$(mktemp) # mode 600
-  trap 'rm -f "$secrets"' EXIT
-  printf '{"ARTIFACT_TOKEN":"%s"}\n' "$new_token" >"$secrets"
-  wr deploy --secrets-file "$secrets"
-else
-  wr deploy
-fi
-
-app_host=$(tf output -raw app_host)
-echo
-echo "Deployed: https://$app_host (Access) and https://$(tf output -raw content_host)"
-echo "Remote MCP (sign in through Access): https://$(tf output -raw mcp_host)/mcp"
-if [[ -n $new_token ]]; then
-  echo "New ARTIFACT_TOKEN, shown only now. For the CLI and MCP clients:"
-  echo "  export ARTIFACT_URL=https://$app_host ARTIFACT_TOKEN=$new_token"
-fi
+infra/deploy.sh
