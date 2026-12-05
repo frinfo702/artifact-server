@@ -5,7 +5,11 @@ const SANDBOX = "sandbox allow-scripts allow-forms allow-popups allow-modals all
 
 export async function serveContentOrigin(env: Env, request: Request, url: URL): Promise<Response> {
   const parts = url.pathname.split("/"); // ["", "v", token, ...path]
-  if (parts.length < 4 || parts[1] !== "v" || (request.method !== "GET" && request.method !== "HEAD")) {
+  if (
+    parts.length < 4 ||
+    parts[1] !== "v" ||
+    (request.method !== "GET" && request.method !== "HEAD")
+  ) {
     return new Response("not found", { status: 404 });
   }
   const token = parts[2];

@@ -1,7 +1,24 @@
-import { type Block, type ShareConfig, type ShareMode, type ShareRole, blocksToMarkdown } from "@artifact/core";
+import {
+  type Block,
+  type ShareConfig,
+  type ShareMode,
+  type ShareRole,
+  blocksToMarkdown,
+} from "@artifact/core";
 import * as Popover from "@radix-ui/react-popover";
 import * as Tabs from "@radix-ui/react-tabs";
-import { Check, Copy, Download, FileText, Globe, Link2, Lock, Printer, RefreshCw, X } from "lucide-react";
+import {
+  Check,
+  Copy,
+  Download,
+  FileText,
+  Globe,
+  Link2,
+  Lock,
+  Printer,
+  RefreshCw,
+  X,
+} from "lucide-react";
 import { useState } from "react";
 import { api } from "../api";
 
@@ -76,7 +93,11 @@ export function ShareModal({
           type="button"
           className="inline-flex items-center gap-1.5 rounded-lg border border-black/10 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-800 hover:bg-neutral-50 transition-colors cursor-pointer"
         >
-          {share.mode === "link" ? <Globe className="size-3.5 text-emerald-600" /> : <Lock className="size-3.5" />}
+          {share.mode === "link" ? (
+            <Globe className="size-3.5 text-emerald-600" />
+          ) : (
+            <Lock className="size-3.5" />
+          )}
           Share
         </button>
       </Popover.Trigger>
@@ -116,7 +137,9 @@ export function ShareModal({
 
             <Tabs.Content value="share" className="space-y-4">
               <div>
-                <div className="mb-2 text-[11px] font-medium text-neutral-400">People with access</div>
+                <div className="mb-2 text-[11px] font-medium text-neutral-400">
+                  People with access
+                </div>
                 <div className="flex items-center justify-between rounded-xl bg-white/5 px-3 py-2">
                   <div className="flex items-center gap-2.5">
                     <span className="flex size-7 items-center justify-center rounded-full bg-rose-500 text-xs font-semibold text-white">
@@ -198,7 +221,11 @@ export function ShareModal({
                   onClick={copyLink}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-medium text-neutral-900 hover:bg-neutral-200 cursor-pointer"
                 >
-                  {copied ? <Check className="size-3.5 text-emerald-600" /> : <Link2 className="size-3.5" />}
+                  {copied ? (
+                    <Check className="size-3.5 text-emerald-600" />
+                  ) : (
+                    <Link2 className="size-3.5" />
+                  )}
                   {copied ? "Copied!" : share.mode === "link" ? "Copy link" : "Create & copy link"}
                 </button>
               </div>
@@ -250,7 +277,9 @@ export function ShareModal({
                       <Printer className="size-4 text-rose-400" />
                       <div>
                         <div className="text-xs font-medium text-white">PDF</div>
-                        <div className="text-[11px] text-neutral-400">Document for printing and sharing</div>
+                        <div className="text-[11px] text-neutral-400">
+                          Document for printing and sharing
+                        </div>
                       </div>
                     </div>
                     <Download className="size-4 text-neutral-400" />

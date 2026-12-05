@@ -36,7 +36,9 @@ function Harness() {
       {/* pb-28 so the last block can scroll clear of the fixed toggle */}
       <div className="mx-auto flex max-w-6xl gap-10 px-12 sm:px-14 pt-12 pb-28">
         <main className="mx-auto w-full max-w-[720px]">
-          <h1 className="mb-6 text-3xl font-semibold tracking-tight text-neutral-900">Code block — {LABELS[data]}</h1>
+          <h1 className="mb-6 text-3xl font-semibold tracking-tight text-neutral-900">
+            Code block — {LABELS[data]}
+          </h1>
           <BlockEditor
             key={`${data}:${edit}`}
             docKey={`${data}:${edit}`}
@@ -53,17 +55,29 @@ function Harness() {
       </div>
       <div
         style={{
-          position: "fixed", bottom: 16, left: "50%", transform: "translateX(-50%)", zIndex: 50,
-          display: "flex", gap: 2, padding: 3, borderRadius: 10, background: "#e5e5e5",
+          position: "fixed",
+          bottom: 16,
+          left: "50%",
+          transform: "translateX(-50%)",
+          zIndex: 50,
+          display: "flex",
+          gap: 2,
+          padding: 3,
+          borderRadius: 10,
+          background: "#e5e5e5",
           font: "12px -apple-system, BlinkMacSystemFont, sans-serif",
         }}
       >
         {(Object.keys(FIXTURES) as FixtureName[]).map((name) => (
           <button
+            type="button"
             key={name}
             onClick={() => set({ data: name, edit })}
             style={{
-              border: 0, borderRadius: 7, padding: "5px 10px", cursor: "pointer",
+              border: 0,
+              borderRadius: 7,
+              padding: "5px 10px",
+              cursor: "pointer",
               background: name === data ? "#fff" : "transparent",
               color: name === data ? "#111" : "#555",
               boxShadow: name === data ? "0 1px 2px rgba(0,0,0,.12)" : "none",
@@ -72,8 +86,14 @@ function Harness() {
             {LABELS[name]}
           </button>
         ))}
-        <label style={{ display: "flex", alignItems: "center", gap: 4, padding: "0 8px", color: "#555" }}>
-          <input type="checkbox" checked={edit} onChange={(e) => set({ data, edit: e.target.checked })} />
+        <label
+          style={{ display: "flex", alignItems: "center", gap: 4, padding: "0 8px", color: "#555" }}
+        >
+          <input
+            type="checkbox"
+            checked={edit}
+            onChange={(e) => set({ data, edit: e.target.checked })}
+          />
           Editable
         </label>
       </div>

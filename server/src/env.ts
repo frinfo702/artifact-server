@@ -1,8 +1,4 @@
-import type {
-  ArtifactError,
-  ShareMode,
-  ShareRole,
-} from "./errors.js";
+import type { ArtifactError, ShareMode, ShareRole } from "./errors.js";
 
 export interface Env {
   ASSETS: Fetcher;
@@ -21,7 +17,10 @@ export interface Env {
 }
 
 export interface BlobStore {
-  put(data: ArrayBuffer | Uint8Array, contentType?: string): Promise<{ sha256: string; size: number }>;
+  put(
+    data: ArrayBuffer | Uint8Array,
+    contentType?: string,
+  ): Promise<{ sha256: string; size: number }>;
   get(sha256: string): Promise<{ body: ReadableStream | ArrayBuffer; contentType: string } | null>;
   putKey(key: string, data: string | Uint8Array): Promise<void>;
   getKey(key: string): Promise<string | null>;
@@ -45,8 +44,18 @@ export interface BacklinkItem {
 
 export interface CatalogStore {
   list(opts: { kind?: "doc" | "design"; q?: string; limit?: number }): Promise<CatalogItem[]>;
-  getMeta(artifactId: string): Promise<(CatalogItem & { share_token: string | null; current_version_id: string | null }) | null>;
-  resolveShareToken(token: string): Promise<{ artifact_id: string; kind: "doc" | "design"; title: string; share_mode: ShareMode; share_role: ShareRole } | null>;
+  getMeta(
+    artifactId: string,
+  ): Promise<
+    (CatalogItem & { share_token: string | null; current_version_id: string | null }) | null
+  >;
+  resolveShareToken(token: string): Promise<{
+    artifact_id: string;
+    kind: "doc" | "design";
+    title: string;
+    share_mode: ShareMode;
+    share_role: ShareRole;
+  } | null>;
   upsertDocIndex(params: {
     artifactId: string;
     title: string;
@@ -57,7 +66,12 @@ export interface CatalogStore {
     shareRole?: ShareRole;
     shareToken?: string | null;
   }): Promise<void>;
-  updateShare(artifactId: string, mode: ShareMode, role: ShareRole, token: string | null): Promise<void>;
+  updateShare(
+    artifactId: string,
+    mode: ShareMode,
+    role: ShareRole,
+    token: string | null,
+  ): Promise<void>;
   getBacklinks(artifactId: string): Promise<BacklinkItem[]>;
 }
 

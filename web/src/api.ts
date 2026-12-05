@@ -63,7 +63,9 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, {
     ...init,
     headers: {
-      ...(init?.body && !(init.body instanceof FormData) ? { "Content-Type": "application/json" } : {}),
+      ...(init?.body && !(init.body instanceof FormData)
+        ? { "Content-Type": "application/json" }
+        : {}),
       ...init?.headers,
     },
   });
@@ -99,10 +101,13 @@ export const api = {
       body: JSON.stringify({ message }),
     }),
   restoreCheckpoint: (id: string, checkpoint_id: string) =>
-    req<{ artifact_id: string; rev: number; title: string; blocks: Block[] }>(`/docs/${enc(id)}/restore`, {
-      method: "POST",
-      body: JSON.stringify({ checkpoint_id }),
-    }),
+    req<{ artifact_id: string; rev: number; title: string; blocks: Block[] }>(
+      `/docs/${enc(id)}/restore`,
+      {
+        method: "POST",
+        body: JSON.stringify({ checkpoint_id }),
+      },
+    ),
   addComment: (id: string, anchor: CommentAnchor, body: string) =>
     req<CommentThread>(`/docs/${enc(id)}/comments`, {
       method: "POST",

@@ -13,12 +13,15 @@ export function ListPage() {
 
   useEffect(() => {
     document.title = "Artifacts";
-    const timer = window.setTimeout(() => {
-      api
-        .list({ q: query.trim() || undefined })
-        .then(setItems)
-        .catch((e: Error) => setError(e.message));
-    }, query ? 150 : 0);
+    const timer = window.setTimeout(
+      () => {
+        api
+          .list({ q: query.trim() || undefined })
+          .then(setItems)
+          .catch((e: Error) => setError(e.message));
+      },
+      query ? 150 : 0,
+    );
     return () => clearTimeout(timer);
   }, [query]);
 

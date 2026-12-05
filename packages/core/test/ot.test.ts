@@ -157,7 +157,14 @@ describe("inverse ops & cycle prevention", () => {
   it("ignores cycle-creating block.move operations", () => {
     const state = makeDoc([
       { id: "blk_a", parent_id: null, sort_key: "a0", type: "paragraph", props: {}, content: [] },
-      { id: "blk_b", parent_id: "blk_a", sort_key: "a0", type: "paragraph", props: {}, content: [] },
+      {
+        id: "blk_b",
+        parent_id: "blk_a",
+        sort_key: "a0",
+        type: "paragraph",
+        props: {},
+        content: [],
+      },
     ]);
     const res = applyOp(state, {
       type: "block.move",
@@ -280,7 +287,10 @@ describe("Jupiter 5-client OT convergence fuzz test", () => {
         return { type: "doc.rename", title: `Title-${c.id}-${step}` };
       };
 
-      const deliverToClient = (c: SimClient, entry: { rev: number; ops: Op[]; fromSelf: boolean }) => {
+      const deliverToClient = (
+        c: SimClient,
+        entry: { rev: number; ops: Op[]; fromSelf: boolean },
+      ) => {
         if (entry.rev !== c.confirmedRev + 1) return;
         c.confirmedState = applyBatch(c.confirmedState, entry.ops).state;
         c.confirmedRev = entry.rev;
@@ -295,11 +305,14 @@ describe("Jupiter 5-client OT convergence fuzz test", () => {
             c.buffer = transformBatch(c.buffer, entry.ops, "right");
           }
         }
-        const s1 = c.inflight ? applyBatch(c.confirmedState, c.inflight.ops).state : c.confirmedState;
+        const s1 = c.inflight
+          ? applyBatch(c.confirmedState, c.inflight.ops).state
+          : c.confirmedState;
         c.optimisticState = applyBatch(s1, c.buffer).state;
       };
 
-      const pendingDelivery: { targetIdx: number; rev: number; ops: Op[]; fromSelf: boolean }[] = [];
+      const pendingDelivery: { targetIdx: number; rev: number; ops: Op[]; fromSelf: boolean }[] =
+        [];
 
       for (let step = 0; step < 30; step++) {
         const ci = Math.floor(rand() * clients.length);
@@ -348,7 +361,9 @@ describe("Jupiter 5-client OT convergence fuzz test", () => {
         const c = clients[ci];
         // Drain pending deliveries for this client first
         while (true) {
-          const nextIdx = pendingDelivery.findIndex((m) => m.targetIdx === ci && m.rev === c.confirmedRev + 1);
+          const nextIdx = pendingDelivery.findIndex(
+            (m) => m.targetIdx === ci && m.rev === c.confirmedRev + 1,
+          );
           if (nextIdx === -1) break;
           const [msg] = pendingDelivery.splice(nextIdx, 1);
           deliverToClient(c, msg);
@@ -361,7 +376,12 @@ describe("Jupiter 5-client OT convergence fuzz test", () => {
           serverRev += 1;
           opLog.push({ rev: serverRev, ops: transformed });
           for (let j = 0; j < clients.length; j++) {
-            pendingDelivery.push({ targetIdx: j, rev: serverRev, ops: transformed, fromSelf: j === ci });
+            pendingDelivery.push({
+              targetIdx: j,
+              rev: serverRev,
+              ops: transformed,
+              fromSelf: j === ci,
+            });
           }
         }
       }

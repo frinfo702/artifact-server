@@ -15,11 +15,26 @@ function useTex(tex: string) {
 function MathView({ tex }: { tex: string }) {
   const r = useTex(tex);
   if (!tex) return <span className="artifact-math-empty">TeX</span>;
+  // biome-ignore lint/security/noDangerouslySetInnerHtml: KaTeX output, with trust off.
   if (r.html) return <span dangerouslySetInnerHTML={{ __html: r.html }} />;
-  return <code className="artifact-math-raw" data-error={r.error ? "" : undefined}>{tex}</code>;
+  return (
+    <code className="artifact-math-raw" data-error={r.error ? "" : undefined}>
+      {tex}
+    </code>
+  );
 }
 
-function MathEditor({ tex, onCommit, onClose, cancelled }: { tex: string; onCommit: (tex: string) => void; onClose: () => void; cancelled: { current: boolean } }) {
+function MathEditor({
+  tex,
+  onCommit,
+  onClose,
+  cancelled,
+}: {
+  tex: string;
+  onCommit: (tex: string) => void;
+  onClose: () => void;
+  cancelled: { current: boolean };
+}) {
   const [draft, setDraft] = useState(tex);
   // Closing by clicking away keeps the edit; Esc (cancelled) drops it.
   const latest = useRef(draft);
@@ -44,7 +59,11 @@ function MathEditor({ tex, onCommit, onClose, cancelled }: { tex: string; onComm
         }}
       />
       <div className="artifact-math-editor-foot" role="status">
-        {draft.trim() && r.error ? <span className="artifact-math-error">{r.error}</span> : <span>Enter to apply · Esc to cancel</span>}
+        {draft.trim() && r.error ? (
+          <span className="artifact-math-error">{r.error}</span>
+        ) : (
+          <span>Enter to apply · Esc to cancel</span>
+        )}
       </div>
     </div>
   );
@@ -78,16 +97,31 @@ export const InlineMath = createReactInlineContentSpec(
           }}
         >
           <Popover.Trigger asChild>
-            <span className="artifact-math" role="button" tabIndex={0} aria-label={`Equation: ${tex || "empty"}. Edit`} data-open={open || undefined}>
+            <span
+              className="artifact-math"
+              role="button"
+              tabIndex={0}
+              aria-label={`Equation: ${tex || "empty"}. Edit`}
+              data-open={open || undefined}
+            >
               <MathView tex={tex} />
             </span>
           </Popover.Trigger>
           <Popover.Portal>
-            <Popover.Content className="artifact-math-pop" onEscapeKeyDown={() => (cancelled.current = true)} side="bottom" align="start" sideOffset={6} collisionPadding={12}>
+            <Popover.Content
+              className="artifact-math-pop"
+              onEscapeKeyDown={() => (cancelled.current = true)}
+              side="bottom"
+              align="start"
+              sideOffset={6}
+              collisionPadding={12}
+            >
               <MathEditor
                 tex={tex}
                 cancelled={cancelled}
-                onCommit={(latex) => latex !== tex && updateInlineContent({ type: "math", props: { latex } })}
+                onCommit={(latex) =>
+                  latex !== tex && updateInlineContent({ type: "math", props: { latex } })
+                }
                 onClose={() => {
                   setOpen(false);
                   editor.focus();

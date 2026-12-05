@@ -6,12 +6,7 @@
  */
 
 import { type CommentAnchor, cloneValue } from "./schema.js";
-import {
-  type Op,
-  type TextDeltaOp,
-  compactDelta,
-  inlineLength,
-} from "./ops.js";
+import { type Op, type TextDeltaOp, compactDelta, inlineLength } from "./ops.js";
 
 function stepKind(step: TextDeltaOp): "retain" | "insert" | "delete" {
   if ("retain" in step) return "retain";
@@ -27,7 +22,9 @@ function stepLen(step: TextDeltaOp): number {
 
 function sliceStep(step: TextDeltaOp, start: number, end: number): TextDeltaOp {
   if ("retain" in step) {
-    return step.styles ? { retain: end - start, styles: cloneValue(step.styles) } : { retain: end - start };
+    return step.styles
+      ? { retain: end - start, styles: cloneValue(step.styles) }
+      : { retain: end - start };
   }
   if ("delete" in step) {
     return { delete: end - start };
@@ -133,11 +130,7 @@ export function transformTextDelta(
  * Transform a single clientOp against an already-applied serverOp.
  * side = 'right' means serverOp won ordering priority; 'left' means clientOp had priority.
  */
-export function transformOp(
-  clientOp: Op,
-  serverOp: Op,
-  side: "left" | "right" = "right",
-): Op[] {
+export function transformOp(clientOp: Op, serverOp: Op, side: "left" | "right" = "right"): Op[] {
   // 1. Delete wins over any subsequent mutation to the deleted block
   if (serverOp.type === "block.delete") {
     if (clientOp.type === "block.delete" && clientOp.block_id === serverOp.block_id) {

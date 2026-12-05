@@ -114,9 +114,9 @@ export class DocRoom extends DurableObject<Env> {
   }
 
   private getMeta(key: string): string | null {
-    const rows = this.sql
-      .exec(`SELECT value FROM doc_meta WHERE key = ?1`, key)
-      .toArray() as { value: string }[];
+    const rows = this.sql.exec(`SELECT value FROM doc_meta WHERE key = ?1`, key).toArray() as {
+      value: string;
+    }[];
     return rows[0]?.value ?? null;
   }
 
@@ -142,7 +142,9 @@ export class DocRoom extends DurableObject<Env> {
 
   private loadState(): DocState {
     const rows = this.sql
-      .exec(`SELECT id, parent_id, sort_key, type, props_json, content_json FROM blocks ORDER BY sort_key ASC, id ASC`)
+      .exec(
+        `SELECT id, parent_id, sort_key, type, props_json, content_json FROM blocks ORDER BY sort_key ASC, id ASC`,
+      )
       .toArray() as {
       id: string;
       parent_id: string | null;
@@ -183,7 +185,9 @@ export class DocRoom extends DurableObject<Env> {
 
   private loadComments(): CommentThread[] {
     const rows = this.sql
-      .exec(`SELECT id, anchor_json, body, author_json, status, created_at, updated_at FROM comments ORDER BY created_at ASC`)
+      .exec(
+        `SELECT id, anchor_json, body, author_json, status, created_at, updated_at FROM comments ORDER BY created_at ASC`,
+      )
       .toArray() as {
       id: string;
       anchor_json: string;
@@ -194,7 +198,9 @@ export class DocRoom extends DurableObject<Env> {
       updated_at: string;
     }[];
     const repliesRows = this.sql
-      .exec(`SELECT id, comment_id, body, author_json, created_at FROM comment_replies ORDER BY created_at ASC`)
+      .exec(
+        `SELECT id, comment_id, body, author_json, created_at FROM comment_replies ORDER BY created_at ASC`,
+      )
       .toArray() as {
       id: string;
       comment_id: string;
@@ -342,12 +348,7 @@ export class DocRoom extends DurableObject<Env> {
     }
   }
 
-  private applyAndPersistOps(params: {
-    baseRev: number;
-    ops: Op[];
-    actor: Actor;
-    opId?: string;
-  }): {
+  private applyAndPersistOps(params: { baseRev: number; ops: Op[]; actor: Actor; opId?: string }): {
     rev: number;
     transformedOps: Op[];
     state: DocState;
@@ -370,18 +371,28 @@ export class DocRoom extends DurableObject<Env> {
     this.ctx.storage.transactionSync(() => {
       let currentRev = this.getRev();
       if (params.baseRev > currentRev) {
-        result = { rev: currentRev, transformedOps: [], state: this.loadState(), needsResync: true };
+        result = {
+          rev: currentRev,
+          transformedOps: [],
+          state: this.loadState(),
+          needsResync: true,
+        };
         return;
       }
 
       // Check if requested baseRev predates compacted op_log floor
       if (params.baseRev < currentRev) {
-        const minRow = this.sql
-          .exec(`SELECT MIN(rev) AS min_rev FROM op_log`)
-          .toArray() as { min_rev: number | null }[];
+        const minRow = this.sql.exec(`SELECT MIN(rev) AS min_rev FROM op_log`).toArray() as {
+          min_rev: number | null;
+        }[];
         const minRev = minRow[0]?.min_rev;
         if (minRev === null || minRev === undefined || params.baseRev + 1 < minRev) {
-          result = { rev: currentRev, transformedOps: [], state: this.loadState(), needsResync: true };
+          result = {
+            rev: currentRev,
+            transformedOps: [],
+            state: this.loadState(),
+            needsResync: true,
+          };
           return;
         }
       }
@@ -452,9 +463,10 @@ export class DocRoom extends DurableObject<Env> {
       // Update comment text anchors if text_op modified a commented block
       const textOps = transformedOps.filter((o) => o.type === "block.text_op");
       if (textOps.length > 0) {
-        const comments = this.sql
-          .exec(`SELECT id, anchor_json FROM comments`)
-          .toArray() as { id: string; anchor_json: string }[];
+        const comments = this.sql.exec(`SELECT id, anchor_json FROM comments`).toArray() as {
+          id: string;
+          anchor_json: string;
+        }[];
         for (const c of comments) {
           let anchor = JSON.parse(c.anchor_json) as CommentAnchor;
           let changed = false;
@@ -466,7 +478,11 @@ export class DocRoom extends DurableObject<Env> {
             }
           }
           if (changed) {
-            this.sql.exec(`UPDATE comments SET anchor_json = ?1 WHERE id = ?2`, JSON.stringify(anchor), c.id);
+            this.sql.exec(
+              `UPDATE comments SET anchor_json = ?1 WHERE id = ?2`,
+              JSON.stringify(anchor),
+              c.id,
+            );
           }
         }
       }
@@ -475,9 +491,17 @@ export class DocRoom extends DurableObject<Env> {
         // A run of renames by one actor with no other op in between (e.g. typing in the
         // title field) keeps updating a single "rename" checkpoint instead of cutting one per keystroke.
         const last = this.sql
-          .exec(`SELECT id, rev, pinned, trigger_reason, actor_json FROM checkpoints ORDER BY rowid DESC LIMIT 1`)
+          .exec(
+            `SELECT id, rev, pinned, trigger_reason, actor_json FROM checkpoints ORDER BY rowid DESC LIMIT 1`,
+          )
           .toArray()[0] as
-          | { id: string; rev: number; pinned: number; trigger_reason: string; actor_json: string | null }
+          | {
+              id: string;
+              rev: number;
+              pinned: number;
+              trigger_reason: string;
+              actor_json: string | null;
+            }
           | undefined;
         // Only a rename-only batch may overwrite: one that also edits the body must keep the
         // pre-edit state as its own restore point.
@@ -505,9 +529,14 @@ export class DocRoom extends DurableObject<Env> {
     return result;
   }
 
-  private async getCheckpointBlocks(checkpointId: string): Promise<{ title: string; blocks: Block[] } | null> {
+  private async getCheckpointBlocks(
+    checkpointId: string,
+  ): Promise<{ title: string; blocks: Block[] } | null> {
     const rows = this.sql
-      .exec(`SELECT title_snapshot, blocks_json, r2_key FROM checkpoints WHERE id = ?1`, checkpointId)
+      .exec(
+        `SELECT title_snapshot, blocks_json, r2_key FROM checkpoints WHERE id = ?1`,
+        checkpointId,
+      )
       .toArray() as { title_snapshot: string; blocks_json: string | null; r2_key: string | null }[];
     const row = rows[0];
     if (!row) return null;
@@ -562,7 +591,11 @@ export class DocRoom extends DurableObject<Env> {
         if (row?.blocks_json) {
           const r2Key = `snapshots/${artifactId}/${row.rev}_${cpId}.json`;
           await blobs.putKey(r2Key, row.blocks_json);
-          this.sql.exec(`UPDATE checkpoints SET r2_key = ?1, blocks_json = NULL WHERE id = ?2`, r2Key, cpId);
+          this.sql.exec(
+            `UPDATE checkpoints SET r2_key = ?1, blocks_json = NULL WHERE id = ?2`,
+            r2Key,
+            cpId,
+          );
         }
       }
       for (const delId of plan.deleteIds) {
@@ -599,7 +632,10 @@ export class DocRoom extends DurableObject<Env> {
     if (msg.type === "presence") {
       meta.blockId = msg.block_id ?? null;
       ws.serializeAttachment(meta);
-      this.broadcast({ type: "presence", clientId: meta.clientId, actor: meta.actor, block_id: meta.blockId }, ws);
+      this.broadcast(
+        { type: "presence", clientId: meta.clientId, actor: meta.actor, block_id: meta.blockId },
+        ws,
+      );
       return;
     }
 
@@ -620,7 +656,9 @@ export class DocRoom extends DurableObject<Env> {
 
       if (res.needsResync || res.duplicateBlockId) {
         if (res.duplicateBlockId) {
-          console.warn(`ws ops rejected: block.insert ${res.duplicateBlockId} already exists; resyncing client`);
+          console.warn(
+            `ws ops rejected: block.insert ${res.duplicateBlockId} already exists; resyncing client`,
+          );
         }
         const ordered = orderedBlocks(Object.values(res.state.blocks));
         ws.send(
@@ -826,13 +864,19 @@ export class DocRoom extends DurableObject<Env> {
       });
       if (res.needsResync) {
         return Response.json(
-          { error: "base_rev is older than retained op_log; read document again", current_rev: res.rev },
+          {
+            error: "base_rev is older than retained op_log; read document again",
+            current_rev: res.rev,
+          },
           { status: 409 },
         );
       }
       if (res.duplicateBlockId) {
         return Response.json(
-          { error: `block.insert: block ${res.duplicateBlockId} already exists`, current_rev: res.rev },
+          {
+            error: `block.insert: block ${res.duplicateBlockId} already exists`,
+            current_rev: res.rev,
+          },
           { status: 400 },
         );
       }
@@ -914,7 +958,9 @@ export class DocRoom extends DurableObject<Env> {
         const remaining = [...snap.blocks];
         const insertedIds = new Set<string>();
         while (remaining.length > 0) {
-          const idx = remaining.findIndex((b) => b.parent_id === null || insertedIds.has(b.parent_id));
+          const idx = remaining.findIndex(
+            (b) => b.parent_id === null || insertedIds.has(b.parent_id),
+          );
           const b = remaining.splice(idx >= 0 ? idx : 0, 1)[0];
           insertedIds.add(b.id);
           ops.push({ type: "block.insert", block: b });
@@ -1024,7 +1070,12 @@ export class DocRoom extends DurableObject<Env> {
       const body = (await request.json().catch(() => ({}))) as { status?: "open" | "resolved" };
       const status = body.status ?? "resolved";
       const nowIso = new Date().toISOString();
-      this.sql.exec(`UPDATE comments SET status = ?1, updated_at = ?2 WHERE id = ?3`, status, nowIso, cid);
+      this.sql.exec(
+        `UPDATE comments SET status = ?1, updated_at = ?2 WHERE id = ?3`,
+        status,
+        nowIso,
+        cid,
+      );
       this.broadcast({ type: "comment_resolved", comment_id: cid, status });
       return Response.json({ id: cid, status });
     }

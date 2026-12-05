@@ -10,7 +10,10 @@ const EYE =
 
 export function ToggleBlock() {
   const spec = createToggleListItemBlockSpec();
-  const propSchema = spec.config.propSchema as Record<string, { default: unknown; values?: readonly string[] }>;
+  const propSchema = spec.config.propSchema as Record<
+    string,
+    { default: unknown; values?: readonly string[] }
+  >;
   propSchema.style = { default: "chevron", values: ["chevron", "peek"] };
 
   const render = spec.implementation.render;
@@ -52,7 +55,9 @@ export function ToggleBlock() {
       style.setAttribute("aria-label", style.title);
       style.setAttribute("aria-pressed", String(peek));
       style.addEventListener("mousedown", (e) => e.preventDefault());
-      style.addEventListener("click", () => editor.updateBlock(block.id, { props: { style: peek ? "chevron" : "peek" } as never }));
+      style.addEventListener("click", () =>
+        editor.updateBlock(block.id, { props: { style: peek ? "chevron" : "peek" } as never }),
+      );
       wrapper.append(style);
       ours.push(style);
     }

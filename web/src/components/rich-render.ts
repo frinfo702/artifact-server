@@ -11,11 +11,18 @@ export const loadKatex = () =>
     ([m]) => (katexNow = m.default),
   ));
 
-export async function renderMath(tex: string, display: boolean): Promise<{ html?: string; error?: string }> {
+export async function renderMath(
+  tex: string,
+  display: boolean,
+): Promise<{ html?: string; error?: string }> {
   return renderMathSync(await loadKatex(), tex, display);
 }
 
-export function renderMathSync(katex: Katex, tex: string, display: boolean): { html?: string; error?: string } {
+export function renderMathSync(
+  katex: Katex,
+  tex: string,
+  display: boolean,
+): { html?: string; error?: string } {
   try {
     return { html: katex.renderToString(tex, { displayMode: display, throwOnError: true }) };
   } catch (e) {
@@ -68,8 +75,12 @@ export async function renderMermaid(source: string): Promise<{ svg?: string; err
     return { svg: (await m.render(id, source)).svg };
   } catch (e) {
     // First line of the parse error ("Parse error on line 3:"), plus what it expected.
-    const lines = String(e instanceof Error ? e.message : e).split("\n").filter(Boolean);
-    return { error: [lines[0], lines.find((l) => l.startsWith("Expecting"))].filter(Boolean).join(" ") };
+    const lines = String(e instanceof Error ? e.message : e)
+      .split("\n")
+      .filter(Boolean);
+    return {
+      error: [lines[0], lines.find((l) => l.startsWith("Expecting"))].filter(Boolean).join(" "),
+    };
   } finally {
     // mermaid leaves its scratch element behind when a render throws
     document.getElementById(id)?.remove();

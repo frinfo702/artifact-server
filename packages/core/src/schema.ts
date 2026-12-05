@@ -179,16 +179,27 @@ const CALLOUT_KIND_ALIASES: Record<string, CalloutKind> = {
 
 /** Fold any stored or written kind into one of the five; unknown values become "note". */
 export function calloutKind(value: unknown): CalloutKind {
-  const s = String(value ?? "").trim().toLowerCase();
-  return (CALLOUT_KINDS as readonly string[]).includes(s) ? (s as CalloutKind) : (CALLOUT_KIND_ALIASES[s] ?? "note");
+  const s = String(value ?? "")
+    .trim()
+    .toLowerCase();
+  return (CALLOUT_KINDS as readonly string[]).includes(s)
+    ? (s as CalloutKind)
+    : (CALLOUT_KIND_ALIASES[s] ?? "note");
 }
 
 // Fence names that aren't the highlighter's ids.
-const CODE_LANGUAGE_ALIASES: Record<string, string> = { "c++": "cpp", "c#": "csharp", "f#": "fsharp" };
+const CODE_LANGUAGE_ALIASES: Record<string, string> = {
+  "c++": "cpp",
+  "c#": "csharp",
+  "f#": "fsharp",
+};
 
 /** A fence's info string ("ts title=x", "TS", "C++") as one lowercase language id ("ts", "cpp"). */
 export function codeLanguage(value: unknown): string {
-  const id = String(value ?? "").trim().split(/\s+/)[0].toLowerCase();
+  const id = String(value ?? "")
+    .trim()
+    .split(/\s+/)[0]
+    .toLowerCase();
   return CODE_LANGUAGE_ALIASES[id] ?? id;
 }
 
@@ -208,7 +219,10 @@ const oneOf = <T extends readonly string[]>(values: T, v: unknown): T[number] =>
  * per-block view props (math align, Mermaid view, toggle style, image view) one of their values
  * when present. Other props pass through.
  */
-export function normalizeBlockProps(type: BlockType, props: Record<string, unknown>): Record<string, unknown> {
+export function normalizeBlockProps(
+  type: BlockType,
+  props: Record<string, unknown>,
+): Record<string, unknown> {
   if (type === "callout") return { ...props, kind: calloutKind(props.kind) };
   if (type === "codeBlock") {
     const out = { ...props };
@@ -217,8 +231,10 @@ export function normalizeBlockProps(type: BlockType, props: Record<string, unkno
     if (out.view !== undefined) out.view = oneOf(BLOCK_VIEWS.mermaidView, out.view);
     return out;
   }
-  if (type === "toggleListItem" && props.style !== undefined) return { ...props, style: oneOf(BLOCK_VIEWS.toggleStyle, props.style) };
-  if (type === "image" && props.view !== undefined) return { ...props, view: oneOf(BLOCK_VIEWS.imageView, props.view) };
+  if (type === "toggleListItem" && props.style !== undefined)
+    return { ...props, style: oneOf(BLOCK_VIEWS.toggleStyle, props.style) };
+  if (type === "image" && props.view !== undefined)
+    return { ...props, view: oneOf(BLOCK_VIEWS.imageView, props.view) };
   return props;
 }
 

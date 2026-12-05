@@ -63,7 +63,9 @@ export function HistoryDrawer({
         }}
         className="border-b border-black/8 p-3 space-y-2"
       >
-        <div className="text-[11px] font-medium text-neutral-500">Save named checkpoint (kept permanently)</div>
+        <div className="text-[11px] font-medium text-neutral-500">
+          Save named checkpoint (kept permanently)
+        </div>
         <div className="flex gap-1.5">
           <input
             type="text"
@@ -93,7 +95,9 @@ export function HistoryDrawer({
           }`}
         >
           <div className="font-medium">Current live version</div>
-          <div className={`text-[11px] ${!activeCheckpointId ? "text-neutral-300" : "text-neutral-400"}`}>
+          <div
+            className={`text-[11px] ${!activeCheckpointId ? "text-neutral-300" : "text-neutral-400"}`}
+          >
             Real-time collaborative editing
           </div>
         </button>

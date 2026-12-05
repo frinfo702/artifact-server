@@ -7,15 +7,14 @@ const BASE = (process.env.ARTIFACT_URL || "http://localhost:8787").replace(/\/$/
 const TOKEN = process.env.ARTIFACT_TOKEN || "dev-token";
 const FORCE = process.argv.includes("--force");
 
-async function apiFetch<T>(
-  path: string,
-  init: RequestInit & { actor?: string } = {},
-): Promise<T> {
+async function apiFetch<T>(path: string, init: RequestInit & { actor?: string } = {}): Promise<T> {
   const { actor = "human:ken|Kenichiro", ...rest } = init;
   const headers: Record<string, string> = {
     Authorization: `Bearer ${TOKEN}`,
     "X-Artifact-Actor": actor,
-    ...(rest.body && !(rest.body instanceof Uint8Array) ? { "Content-Type": "application/json" } : {}),
+    ...(rest.body && !(rest.body instanceof Uint8Array)
+      ? { "Content-Type": "application/json" }
+      : {}),
     ...(rest.headers as Record<string, string> | undefined),
   };
   const res = await fetch(`${BASE}${path}`, { ...rest, headers });
@@ -53,7 +52,9 @@ const ARCH_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="760" height="22
 async function main() {
   const existing = await apiFetch<{ artifact_id: string; title: string }[]>("/api/artifacts");
   if (existing.length > 0 && !FORCE) {
-    console.log(`Already seeded (${existing.length} artifacts). Pass --force to add fresh fixtures.`);
+    console.log(
+      `Already seeded (${existing.length} artifacts). Pass --force to add fresh fixtures.`,
+    );
     return;
   }
 
@@ -158,7 +159,10 @@ def hvp(loss, params, v):
           content: [
             { type: "text", text: "This system treats " },
             { type: "text", text: "Cloudflare Durable Objects (SQLite)", styles: { bold: true } },
-            { type: "text", text: " as the single source of truth, syncing human and agent edits at ~50ms granularity. Related: " },
+            {
+              type: "text",
+              text: " as the single source of truth, syncing human and agent edits at ~50ms granularity. Related: ",
+            },
             {
               type: "artifactMention",
               artifactId: note2.artifact_id,
@@ -239,7 +243,9 @@ def hvp(loss, params, v):
           sort_key: "aA",
           type: "checkListItem",
           props: { checked: true },
-          content: [{ type: "text", text: "O(1) drag-and-drop reordering with immutable block IDs" }],
+          content: [
+            { type: "text", text: "O(1) drag-and-drop reordering with immutable block IDs" },
+          ],
         },
         {
           id: "blk_seed_chk2",
@@ -326,11 +332,14 @@ def hvp(loss, params, v):
   });
 
   // 8. Enable share link (comment role) on primary doc
-  const share = await apiFetch<{ token: string; role: string }>(`/api/docs/${doc1.artifact_id}/share`, {
-    method: "POST",
-    actor: "human:ken|Kenichiro",
-    body: JSON.stringify({ mode: "link", role: "comment" }),
-  });
+  const share = await apiFetch<{ token: string; role: string }>(
+    `/api/docs/${doc1.artifact_id}/share`,
+    {
+      method: "POST",
+      actor: "human:ken|Kenichiro",
+      body: JSON.stringify({ mode: "link", role: "comment" }),
+    },
+  );
 
   console.log("\nSeeded local Cloudflare D1 + DocRoom DO + R2 fixtures successfully!");
   console.log(`- List UI:        ${BASE}/`);

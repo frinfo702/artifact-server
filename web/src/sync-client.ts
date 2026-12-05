@@ -99,7 +99,11 @@ export class DocSyncClient {
         this.buffer = [];
 
         this.peers.clear();
-        for (const p of (msg.peers as { clientId: string; actor: Actor; blockId: string | null }[]) ?? []) {
+        for (const p of (msg.peers as {
+          clientId: string;
+          actor: Actor;
+          blockId: string | null;
+        }[]) ?? []) {
           if (p.clientId !== this.myClientId) this.peers.set(p.clientId, p);
         }
 
@@ -216,7 +220,9 @@ export class DocSyncClient {
   }
 
   private recomputeOptimistic() {
-    const s1 = this.inflight ? applyBatch(this.confirmedState, this.inflight.ops).state : this.confirmedState;
+    const s1 = this.inflight
+      ? applyBatch(this.confirmedState, this.inflight.ops).state
+      : this.confirmedState;
     this.optimisticState = applyBatch(s1, this.buffer).state;
   }
 

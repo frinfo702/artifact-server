@@ -61,7 +61,10 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
 
   const isViewingCheckpoint = Boolean(checkpoint);
   const canEdit = kind === "doc" && !isViewingCheckpoint && (role === "owner" || role === "edit");
-  const canComment = kind === "doc" && !isViewingCheckpoint && (role === "owner" || role === "edit" || role === "comment");
+  const canComment =
+    kind === "doc" &&
+    !isViewingCheckpoint &&
+    (role === "owner" || role === "edit" || role === "comment");
   const canResolve = role === "owner" || role === "edit";
 
   // Initial load (REST for checkpoint / design / metadata, plus WS for live doc)
@@ -74,11 +77,12 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
 
     const boot = async () => {
       if (!isShare) {
-        api.me().then((a) => alive && setMe(a)).catch(() => {});
+        api
+          .me()
+          .then((a) => alive && setMe(a))
+          .catch(() => {});
       }
-      const data = shareToken
-        ? await api.readShare(shareToken)
-        : await api.read(id!, checkpoint);
+      const data = shareToken ? await api.readShare(shareToken) : await api.read(id!, checkpoint);
       if (!alive) return;
 
       setArtifactId(data.artifact_id);
@@ -191,7 +195,11 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
     () =>
       blocks
         .filter((b) => b.type === "heading")
-        .map((b) => ({ id: b.id, text: inlinePlainText(b.content), level: Number(b.props.level ?? 2) }))
+        .map((b) => ({
+          id: b.id,
+          text: inlinePlainText(b.content),
+          level: Number(b.props.level ?? 2),
+        }))
         .filter((h) => h.text.trim().length > 0),
     [blocks],
   );
@@ -208,7 +216,11 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
       <div className="mx-auto max-w-lg px-6 py-24 text-center">
         <p className="text-sm text-red-700">{error}</p>
         {!isShare && (
-          <a href="/" onClick={onLinkClick} className="mt-4 inline-block text-xs text-neutral-500 underline">
+          <a
+            href="/"
+            onClick={onLinkClick}
+            className="mt-4 inline-block text-xs text-neutral-500 underline"
+          >
             Back to list
           </a>
         )}
@@ -237,7 +249,9 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
               <ArrowLeft className="size-4" />
             </a>
           )}
-          <span className="truncate text-xs font-medium text-neutral-700">{title || "Untitled"}</span>
+          <span className="truncate text-xs font-medium text-neutral-700">
+            {title || "Untitled"}
+          </span>
           {isViewingCheckpoint && (
             <span className="inline-flex items-center gap-2 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-medium text-amber-800">
               History preview
@@ -354,7 +368,9 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
 
                 {backlinks.length > 0 && (
                   <div className="space-y-1.5">
-                    <div className="text-[11px] font-medium text-neutral-400">Backlinks ({backlinks.length})</div>
+                    <div className="text-[11px] font-medium text-neutral-400">
+                      Backlinks ({backlinks.length})
+                    </div>
                     {backlinks.map((bl) => (
                       <a
                         key={bl.artifact_id}
@@ -384,7 +400,9 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
                     className="mb-6 w-full border-0 bg-transparent text-3xl font-semibold tracking-tight text-neutral-900 outline-none placeholder:text-neutral-300"
                   />
                 ) : (
-                  <h1 className="mb-6 text-3xl font-semibold tracking-tight text-neutral-900">{title}</h1>
+                  <h1 className="mb-6 text-3xl font-semibold tracking-tight text-neutral-900">
+                    {title}
+                  </h1>
                 )}
 
                 <BlockEditor
@@ -425,7 +443,9 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
                 ? await api.addShareComment(shareToken, anchor, body, guestName)
                 : await api.addComment(artifactId, anchor, body);
               setPendingAnchor(null);
-              setComments((prev) => (prev.some((c) => c.id === created.id) ? prev : [...prev, created]));
+              setComments((prev) =>
+                prev.some((c) => c.id === created.id) ? prev : [...prev, created],
+              );
             }}
             onReply={async (cid, body) => {
               const rep = shareToken
@@ -472,7 +492,10 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
 }
 
 function DesignViewer({ design }: { design: DesignReadResult }) {
-  let canvas: { boards?: Record<string, { x: number; y: number; w: number; h: number }>; order?: string[] } = {};
+  let canvas: {
+    boards?: Record<string, { x: number; y: number; w: number; h: number }>;
+    order?: string[];
+  } = {};
   try {
     if (design.file?.path === "canvas.json" && design.file.text) {
       canvas = JSON.parse(design.file.text);
@@ -529,7 +552,12 @@ function DesignViewer({ design }: { design: DesignReadResult }) {
         <ul className="list-disc pl-5 text-sm">
           {design.files.map((f) => (
             <li key={f.path}>
-              <a href={design.content_url + f.path} target="_blank" rel="noreferrer" className="underline">
+              <a
+                href={design.content_url + f.path}
+                target="_blank"
+                rel="noreferrer"
+                className="underline"
+              >
                 {f.path}
               </a>
             </li>

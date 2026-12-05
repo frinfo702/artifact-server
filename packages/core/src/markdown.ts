@@ -50,19 +50,64 @@ function parse(md: string): Root {
     extensions: [gfm(), math()],
     mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()],
   });
-  if (stand) tree.children = tree.children.filter((c) => (c.position?.start.offset ?? 0) < md.length);
+  if (stand)
+    tree.children = tree.children.filter((c) => (c.position?.start.offset ?? 0) < md.length);
   return tree;
 }
 
 // ponytail: a short list of common shortcodes; add more when people ask for them.
 const EMOJI: Record<string, string> = {
-  smile: "😄", smiley: "😃", grin: "😁", joy: "😂", wink: "😉", blush: "😊", heart_eyes: "😍", thinking: "🤔",
-  sweat_smile: "😅", cry: "😢", sob: "😭", scream: "😱", sunglasses: "😎", "+1": "👍", thumbsup: "👍", "-1": "👎",
-  thumbsdown: "👎", clap: "👏", wave: "👋", pray: "🙏", muscle: "💪", eyes: "👀", raised_hands: "🙌", ok_hand: "👌",
-  heart: "❤️", fire: "🔥", tada: "🎉", sparkles: "✨", star: "⭐", rocket: "🚀", bulb: "💡", warning: "⚠️",
-  x: "❌", white_check_mark: "✅", heavy_check_mark: "✔️", question: "❓", exclamation: "❗", memo: "📝",
-  pushpin: "📌", lock: "🔒", key: "🔑", bug: "🐛", construction: "🚧", zap: "⚡", hourglass: "⌛", calendar: "📅",
-  link: "🔗", books: "📚", chart_with_upwards_trend: "📈", coffee: "☕", 100: "💯",
+  smile: "😄",
+  smiley: "😃",
+  grin: "😁",
+  joy: "😂",
+  wink: "😉",
+  blush: "😊",
+  heart_eyes: "😍",
+  thinking: "🤔",
+  sweat_smile: "😅",
+  cry: "😢",
+  sob: "😭",
+  scream: "😱",
+  sunglasses: "😎",
+  "+1": "👍",
+  thumbsup: "👍",
+  "-1": "👎",
+  thumbsdown: "👎",
+  clap: "👏",
+  wave: "👋",
+  pray: "🙏",
+  muscle: "💪",
+  eyes: "👀",
+  raised_hands: "🙌",
+  ok_hand: "👌",
+  heart: "❤️",
+  fire: "🔥",
+  tada: "🎉",
+  sparkles: "✨",
+  star: "⭐",
+  rocket: "🚀",
+  bulb: "💡",
+  warning: "⚠️",
+  x: "❌",
+  white_check_mark: "✅",
+  heavy_check_mark: "✔️",
+  question: "❓",
+  exclamation: "❗",
+  memo: "📝",
+  pushpin: "📌",
+  lock: "🔒",
+  key: "🔑",
+  bug: "🐛",
+  construction: "🚧",
+  zap: "⚡",
+  hourglass: "⌛",
+  calendar: "📅",
+  link: "🔗",
+  books: "📚",
+  chart_with_upwards_trend: "📈",
+  coffee: "☕",
+  100: "💯",
 };
 
 type Mark = { key: keyof TextStyles; md?: string; tag: string };
@@ -76,10 +121,32 @@ const MARKS: Mark[] = [
   { key: "sup", tag: "sup" },
   { key: "kbd", tag: "kbd" },
 ];
-const STYLE_KEYS: (keyof TextStyles)[] = ["bold", "italic", "underline", "strike", "code", "textColor", "backgroundColor", "sub", "sup", "kbd"];
+const STYLE_KEYS: (keyof TextStyles)[] = [
+  "bold",
+  "italic",
+  "underline",
+  "strike",
+  "code",
+  "textColor",
+  "backgroundColor",
+  "sub",
+  "sup",
+  "kbd",
+];
 const HTML_STYLES: Record<string, keyof TextStyles> = {
-  b: "bold", strong: "bold", i: "italic", em: "italic", del: "strike", s: "strike", strike: "strike",
-  ins: "underline", u: "underline", sub: "sub", sup: "sup", kbd: "kbd", code: "code",
+  b: "bold",
+  strong: "bold",
+  i: "italic",
+  em: "italic",
+  del: "strike",
+  s: "strike",
+  strike: "strike",
+  ins: "underline",
+  u: "underline",
+  sub: "sub",
+  sup: "sup",
+  kbd: "kbd",
+  code: "code",
 };
 
 /** Styles with keys in one fixed order and false values dropped, so equal styles stringify equally. */
@@ -94,13 +161,23 @@ function pushText(out: InlineNode[], text: string, styles?: TextStyles) {
   if (!text) return;
   const st = canonicalStyles(styles);
   const prev = out[out.length - 1];
-  if (prev?.type === "text" && JSON.stringify(prev.styles) === JSON.stringify(st)) prev.text += text;
+  if (prev?.type === "text" && JSON.stringify(prev.styles) === JSON.stringify(st))
+    prev.text += text;
   else out.push(st ? { type: "text", text, styles: st } : { type: "text", text });
 }
 
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'" };
-const decodeEntities = (s: string) => s.replace(/&(amp|lt|gt|quot|apos|#39);/g, (_, e: string) => ENTITIES[e]);
-const encodeAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+const ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  "#39": "'",
+};
+const decodeEntities = (s: string) =>
+  s.replace(/&(amp|lt|gt|quot|apos|#39);/g, (_, e: string) => ENTITIES[e]);
+const encodeAttr = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 
 function attrs(tag: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -128,7 +205,9 @@ function escapeText(s: string, inLink = false): string {
     .replace(/\\(?=[!-/:-@[-`{-~]|$)/g, "\\\\")
     .replace(/:([a-z0-9_+-]+):/g, (m, name: string) => (EMOJI[name] ? `\\:${name}:` : m))
     .replace(/[*`[\]~$]/g, "\\$&")
-    .replace(/_/g, (m, i: number, str: string) => (WORD.test(str[i - 1] ?? "") && WORD.test(str[i + 1] ?? "") ? m : "\\_"))
+    .replace(/_/g, (m, i: number, str: string) =>
+      WORD.test(str[i - 1] ?? "") && WORD.test(str[i + 1] ?? "") ? m : "\\_",
+    )
     .replace(/<(?=[A-Za-z/!?])/g, "\\<")
     .replace(/&(?=#|[A-Za-z][A-Za-z0-9]*;)/g, "\\&");
   if (!inLink) {
@@ -181,7 +260,8 @@ function renderInline(nodes: InlineNode[], html: boolean, inLink = false): strin
       if (n.type === "link") {
         if (out.endsWith("@") && !out.endsWith("\\@")) out = out.slice(0, -1) + "\\@"; // else it reads back as a mention
         out += `[${renderInline(n.content, html, true)}](${linkDest(n.href)})`;
-      } else if (n.type === "artifactMention") out += `@[${escapeText(n.title ?? n.artifactId, true)}](${n.artifactId})`;
+      } else if (n.type === "artifactMention")
+        out += `@[${escapeText(n.title ?? n.artifactId, true)}](${n.artifactId})`;
       else if (n.type === "math") out += `$${n.latex}$`;
       else if (n.type === "footnoteRef") out += `[^${n.label}]`;
       continue;
@@ -214,8 +294,15 @@ function renderInline(nodes: InlineNode[], html: boolean, inLink = false): strin
 export function inlineNodesToMarkdown(nodes: InlineNode[]): string {
   const md = renderInline(nodes, false);
   // `*` and `~` delimiters don't open or close next to some punctuation; use tags when they wouldn't read back.
-  const flanky = nodes.some((n) => n.type === "text" && (n.styles?.bold || n.styles?.italic || n.styles?.strike));
-  if (!flanky || JSON.stringify(canonicalInline(inlineMarkdownToNodes(md))) === JSON.stringify(canonicalInline(nodes))) return md;
+  const flanky = nodes.some(
+    (n) => n.type === "text" && (n.styles?.bold || n.styles?.italic || n.styles?.strike),
+  );
+  if (
+    !flanky ||
+    JSON.stringify(canonicalInline(inlineMarkdownToNodes(md))) ===
+      JSON.stringify(canonicalInline(nodes))
+  )
+    return md;
   return renderInline(nodes, true);
 }
 
@@ -226,7 +313,8 @@ function canonicalInline(nodes: InlineNode[]): InlineNode[] {
     if (n.type === "text") {
       const { textColor: _c, backgroundColor: _b, ...rest } = n.styles ?? {};
       pushText(out, n.text, rest);
-    } else if (n.type === "link") out.push({ type: "link", href: n.href, content: canonicalInline(n.content) as TextNode[] });
+    } else if (n.type === "link")
+      out.push({ type: "link", href: n.href, content: canonicalInline(n.content) as TextNode[] });
     else out.push({ ...n });
   }
   const first = out[0];
@@ -249,7 +337,13 @@ interface Ctx {
 const MENTION_ID = /^[A-Za-z0-9_-]+$/;
 
 /** mdast phrasing content to inline nodes; `tags` counts open inline HTML tags (<kbd>, <sub>, …) across siblings. */
-function phrasing(nodes: PhrasingContent[], styles: TextStyles, ctx: Ctx, out: InlineNode[], tags: Partial<Record<keyof TextStyles, number>> = {}): InlineNode[] {
+function phrasing(
+  nodes: PhrasingContent[],
+  styles: TextStyles,
+  ctx: Ctx,
+  out: InlineNode[],
+  tags: Partial<Record<keyof TextStyles, number>> = {},
+): InlineNode[] {
   const eff = (): TextStyles => {
     const s: Record<string, unknown> = { ...styles };
     for (const [k, v] of Object.entries(tags)) if (v) s[k] = true;
@@ -258,12 +352,16 @@ function phrasing(nodes: PhrasingContent[], styles: TextStyles, ctx: Ctx, out: I
   for (const n of nodes) {
     switch (n.type) {
       case "text": {
-        const raw = n.position ? ctx.src.slice(n.position.start.offset, n.position.end.offset) : n.value;
+        const raw = n.position
+          ? ctx.src.slice(n.position.start.offset, n.position.end.offset)
+          : n.value;
         // ponytail: escapes are checked per shortcode name, so "\:tada: :tada:" turns both into text or neither.
         const value = n.value
           .replace(/\n/g, " ")
           .replace(/:([a-z0-9_+-]+):/g, (m, name: string) =>
-            EMOJI[name] && new RegExp(`(?<!\\\\):${name.replace(/[+-]/g, "\\$&")}:`).test(raw) ? EMOJI[name] : m,
+            EMOJI[name] && new RegExp(`(?<!\\\\):${name.replace(/[+-]/g, "\\$&")}:`).test(raw)
+              ? EMOJI[name]
+              : m,
           );
         pushText(out, value, eff());
         break;
@@ -310,14 +408,25 @@ function phrasing(nodes: PhrasingContent[], styles: TextStyles, ctx: Ctx, out: I
         const prev = out[out.length - 1];
         const at = n.position.start.offset ?? 0;
         const mention = ctx.src[at - 1] === "@" && ctx.src[at - 2] !== "\\";
-        if (n.type === "link" && mention && MENTION_ID.test(url) && prev?.type === "text" && prev.text.endsWith("@") && !prev.styles) {
+        if (
+          n.type === "link" &&
+          mention &&
+          MENTION_ID.test(url) &&
+          prev?.type === "text" &&
+          prev.text.endsWith("@") &&
+          !prev.styles
+        ) {
           prev.text = prev.text.slice(0, -1);
           if (!prev.text) out.pop();
           out.push({ type: "artifactMention", artifactId: url, title: plainText(n) });
           break;
         }
         const label = phrasing(n.children, eff(), ctx, []);
-        out.push({ type: "link", href: url, content: label.filter((c): c is TextNode => c.type === "text") });
+        out.push({
+          type: "link",
+          href: url,
+          content: label.filter((c): c is TextNode => c.type === "text"),
+        });
         break;
       }
       case "image":
@@ -326,7 +435,8 @@ function phrasing(nodes: PhrasingContent[], styles: TextStyles, ctx: Ctx, out: I
         const url = n.type === "image" ? n.url : ctx.defs.get(n.identifier)?.url;
         const alt = n.alt ?? "";
         if (url === undefined) pushText(out, alt, eff());
-        else out.push({ type: "link", href: url, content: alt ? [{ type: "text", text: alt }] : [] });
+        else
+          out.push({ type: "link", href: url, content: alt ? [{ type: "text", text: alt }] : [] });
         break;
       }
       default:
@@ -354,7 +464,8 @@ export function inlineMarkdownToNodes(md: string): InlineNode[] {
       const src = escapeLineStart(rest);
       const tree = parse(src);
       const p = tree.children[0];
-      if (tree.children.length === 1 && p.type === "paragraph") phrasing(p.children, {}, { src, defs: new Map(), drafts: [] }, out);
+      if (tree.children.length === 1 && p.type === "paragraph")
+        phrasing(p.children, {}, { src, defs: new Map(), drafts: [] }, out);
       else pushText(out, rest);
     });
   return out;
@@ -364,7 +475,13 @@ export function inlineMarkdownToNodes(md: string): InlineNode[] {
 // Block import
 // ---------------------------------------------------------------------------
 
-function add(ctx: Ctx, parent: string | null, type: BlockType, props: Record<string, unknown>, content: BlockContent): string {
+function add(
+  ctx: Ctx,
+  parent: string | null,
+  type: BlockType,
+  props: Record<string, unknown>,
+  content: BlockContent,
+): string {
   const id = newBlockId();
   ctx.drafts.push({ id, parent_id: parent, type, props, content });
   return id;
@@ -380,7 +497,9 @@ function htmlImage(html: string): Record<string, unknown> | null {
   if (a.title) props.name = a.title;
   if (a.width && Number.isFinite(Number(a.width))) props.previewWidth = Number(a.width);
   if (a["data-view"]) props.view = a["data-view"];
-  const dark = [...html.matchAll(/<source\b([^>]*)>/gi)].map((m) => attrs(m[1])).find((s) => /dark/.test(s.media ?? ""));
+  const dark = [...html.matchAll(/<source\b([^>]*)>/gi)]
+    .map((m) => attrs(m[1]))
+    .find((s) => /dark/.test(s.media ?? ""));
   if (dark?.srcset) props.darkUrl = dark.srcset.split(/\s+/)[0];
   const href = attrs(/<a\b([^>]*)>/i.exec(html)?.[1] ?? "").href;
   if (href) props.href = href;
@@ -390,7 +509,8 @@ function htmlImage(html: string): Record<string, unknown> | null {
 /** A paragraph that is only an image (or a linked image) becomes an image block. */
 function paragraphImage(children: PhrasingContent[], ctx: Ctx): Record<string, unknown> | null {
   const kids = children.filter((c) => !(c.type === "text" && !c.value.trim()));
-  if (kids.length && kids.every((c) => c.type === "html")) return htmlImage(kids.map((c) => (c as Html).value).join(""));
+  if (kids.length && kids.every((c) => c.type === "html"))
+    return htmlImage(kids.map((c) => (c as Html).value).join(""));
   if (kids.length !== 1) return null;
   let node = kids[0];
   let href: string | undefined;
@@ -425,7 +545,12 @@ function flow(nodes: RootContent[], parent: string | null, ctx: Ctx) {
   }
 }
 
-function block(node: RootContent, stack: (string | null)[], ctx: Ctx, prev: RootContent | undefined) {
+function block(
+  node: RootContent,
+  stack: (string | null)[],
+  ctx: Ctx,
+  prev: RootContent | undefined,
+) {
   const cur = stack[stack.length - 1];
   switch (node.type) {
     case "heading":
@@ -441,10 +566,17 @@ function block(node: RootContent, stack: (string | null)[], ctx: Ctx, prev: Root
       const [first, ...rest] = node.children;
       const lead = first?.type === "paragraph" ? first.children[0] : undefined;
       // Checked against the source too, so an escaped "\[!NOTE]" stays a quote.
-      const alert = lead?.type === "text" && lead.position && ctx.src.startsWith("[!", lead.position.start.offset) ? ALERT.exec(lead.value) : null;
+      const alert =
+        lead?.type === "text" &&
+        lead.position &&
+        ctx.src.startsWith("[!", lead.position.start.offset)
+          ? ALERT.exec(lead.value)
+          : null;
       if (alert && first.type === "paragraph" && lead?.type === "text") {
         // An alert's paragraphs all go into its one line of text; other blocks nest under it.
-        const paras: PhrasingContent[][] = [[{ ...lead, value: lead.value.slice(alert[0].length) }, ...first.children.slice(1)]];
+        const paras: PhrasingContent[][] = [
+          [{ ...lead, value: lead.value.slice(alert[0].length) }, ...first.children.slice(1)],
+        ];
         const others: RootContent[] = [];
         for (const c of rest) {
           if (c.type === "paragraph") paras.push(c.children);
@@ -453,24 +585,42 @@ function block(node: RootContent, stack: (string | null)[], ctx: Ctx, prev: Root
         const content: InlineNode[] = [];
         paras.forEach((p, i) => {
           if (i) pushText(content, " ");
-          for (const n of inlineOf(p, ctx)) n.type === "text" ? pushText(content, n.text, n.styles) : content.push(n);
+          for (const n of inlineOf(p, ctx))
+            n.type === "text" ? pushText(content, n.text, n.styles) : content.push(n);
         });
-        flow(others, add(ctx, cur, "callout", { kind: alert[1].toLowerCase() }, canonicalInline(content)), ctx);
+        flow(
+          others,
+          add(ctx, cur, "callout", { kind: alert[1].toLowerCase() }, canonicalInline(content)),
+          ctx,
+        );
         return;
       }
-      if (first?.type === "paragraph") flow(rest, add(ctx, cur, "quote", {}, inlineOf(first.children, ctx)), ctx);
+      if (first?.type === "paragraph")
+        flow(rest, add(ctx, cur, "quote", {}, inlineOf(first.children, ctx)), ctx);
       else flow(node.children, add(ctx, cur, "quote", {}, []), ctx);
       return;
     }
     case "list":
       node.children.forEach((item, i) => {
-        const type: BlockType = item.checked != null ? "checkListItem" : node.ordered ? "numberedListItem" : "bulletListItem";
+        const type: BlockType =
+          item.checked != null
+            ? "checkListItem"
+            : node.ordered
+              ? "numberedListItem"
+              : "bulletListItem";
         const props: Record<string, unknown> = {};
         if (item.checked != null) props.checked = item.checked;
         // A start number is kept when it isn't 1, or when this list restarts right after another numbered list.
-        if (type === "numberedListItem" && i === 0 && node.start != null && (node.start !== 1 || (prev?.type === "list" && prev.ordered))) props.start = node.start;
+        if (
+          type === "numberedListItem" &&
+          i === 0 &&
+          node.start != null &&
+          (node.start !== 1 || (prev?.type === "list" && prev.ordered))
+        )
+          props.start = node.start;
         const [first, ...rest] = item.children;
-        if (first?.type === "paragraph") flow(rest, add(ctx, cur, type, props, inlineOf(first.children, ctx)), ctx);
+        if (first?.type === "paragraph")
+          flow(rest, add(ctx, cur, type, props, inlineOf(first.children, ctx)), ctx);
         else flow(item.children, add(ctx, cur, type, props, []), ctx);
       });
       return;
@@ -483,13 +633,21 @@ function block(node: RootContent, stack: (string | null)[], ctx: Ctx, prev: Root
       return;
     }
     case "math":
-      add(ctx, cur, "codeBlock", { language: "math" }, node.value ? [{ type: "text", text: node.value }] : []);
+      add(
+        ctx,
+        cur,
+        "codeBlock",
+        { language: "math" },
+        node.value ? [{ type: "text", text: node.value }] : [],
+      );
       return;
     case "table": {
       const content: TableContent = {
         type: "tableContent",
         headerRows: 1,
-        rows: node.children.map((r) => ({ cells: r.children.map((c) => inlineOf(c.children, ctx)) })),
+        rows: node.children.map((r) => ({
+          cells: r.children.map((c) => inlineOf(c.children, ctx)),
+        })),
       };
       if (node.align?.some(Boolean)) content.columnAlign = node.align.map((a) => a ?? null);
       add(ctx, cur, "table", {}, content);
@@ -501,7 +659,8 @@ function block(node: RootContent, stack: (string | null)[], ctx: Ctx, prev: Root
     case "footnoteDefinition": {
       const [first, ...rest] = node.children;
       const label = node.label ?? node.identifier;
-      if (first?.type === "paragraph") flow(rest, add(ctx, cur, "footnote", { label }, inlineOf(first.children, ctx)), ctx);
+      if (first?.type === "paragraph")
+        flow(rest, add(ctx, cur, "footnote", { label }, inlineOf(first.children, ctx)), ctx);
       else flow(node.children, add(ctx, cur, "footnote", { label }, []), ctx);
       return;
     }
@@ -515,7 +674,13 @@ function block(node: RootContent, stack: (string | null)[], ctx: Ctx, prev: Root
         const summary = /^\s*<summary\b[^>]*>([\s\S]*?)<\/summary>/i.exec(rest);
         if (summary) rest = rest.slice(summary[0].length);
         const style = attrs(open[1])["data-style"];
-        const id = add(ctx, cur, "toggleListItem", style ? { style } : {}, summary ? inlineMarkdownToNodes(summary[1].trim().replace(/\s*\n\s*/g, " ")) : []);
+        const id = add(
+          ctx,
+          cur,
+          "toggleListItem",
+          style ? { style } : {},
+          summary ? inlineMarkdownToNodes(summary[1].trim().replace(/\s*\n\s*/g, " ")) : [],
+        );
         const end = rest.toLowerCase().lastIndexOf("</details>");
         const body = end >= 0 ? rest.slice(0, end) : rest;
         if (body.trim()) flow(parse(body).children, id, { ...ctx, src: body });
@@ -585,7 +750,8 @@ function imageMarkdown(p: Record<string, unknown>): string {
     if (width !== undefined) img += ` width="${width}"`;
     if (p.view) img += ` data-view="${encodeAttr(String(p.view))}"`;
     img += ">";
-    if (p.darkUrl) img = `<picture><source media="(prefers-color-scheme: dark)" srcset="${encodeAttr(String(p.darkUrl))}">${img}</picture>`;
+    if (p.darkUrl)
+      img = `<picture><source media="(prefers-color-scheme: dark)" srcset="${encodeAttr(String(p.darkUrl))}">${img}</picture>`;
     return href ? `<a href="${encodeAttr(href)}">${img}</a>` : img;
   }
   const img = `![${escapeText(alt, true)}](${linkDest(url)}${title ? ` "${title.replace(/["\\]/g, "\\$&")}"` : ""})`;
@@ -628,14 +794,21 @@ function renderBlock(n: BlockTreeNode, marker: string): string[] {
     }
     case "toggleListItem": {
       const style = n.props.style ? ` data-style="${encodeAttr(String(n.props.style))}"` : "";
-      return [`<details${style}>`, `<summary>${line}</summary>`, ...(kids.length ? ["", ...renderSiblings(kids), ""] : []), "</details>"];
+      return [
+        `<details${style}>`,
+        `<summary>${line}</summary>`,
+        ...(kids.length ? ["", ...renderSiblings(kids), ""] : []),
+        "</details>",
+      ];
     }
     case "footnote": {
       const first = `[^${String(n.props.label ?? "")}]: ${line}`.trimEnd();
       return kids.length ? [first, "", ...indent(renderSiblings(kids), "    ")] : [first];
     }
     case "codeBlock": {
-      const code = Array.isArray(n.content) ? n.content.map((c) => (c.type === "text" ? c.text : "")).join("") : "";
+      const code = Array.isArray(n.content)
+        ? n.content.map((c) => (c.type === "text" ? c.text : "")).join("")
+        : "";
       const lang = String(n.props.language ?? "");
       const meta = (["align", "view"] as const)
         .filter((k) => n.props[k] !== undefined)
@@ -655,7 +828,8 @@ function renderBlock(n: BlockTreeNode, marker: string): string[] {
         const rows = n.content.rows;
         const align = n.content.columnAlign ?? [];
         const delim: Record<string, string> = { left: ":---", center: ":---:", right: "---:" };
-        const fmt = (cells: InlineNode[][]) => `| ${cells.map((c) => inlineNodesToMarkdown(c).replace(/\|/g, "\\|")).join(" | ")} |`;
+        const fmt = (cells: InlineNode[][]) =>
+          `| ${cells.map((c) => inlineNodesToMarkdown(c).replace(/\|/g, "\\|")).join(" | ")} |`;
         own.push(fmt(rows[0].cells));
         own.push(`| ${rows[0].cells.map((_, i) => delim[align[i] ?? ""] ?? "---").join(" | ")} |`);
         for (const r of rows.slice(1)) own.push(fmt(r.cells));
@@ -669,7 +843,9 @@ function renderBlock(n: BlockTreeNode, marker: string): string[] {
       own = [imageMarkdown(n.props)];
       break;
     case "file":
-      own = [`[${escapeText(String(n.props.name || "file"), true)}](${linkDest(String(n.props.url ?? ""))})`];
+      own = [
+        `[${escapeText(String(n.props.name || "file"), true)}](${linkDest(String(n.props.url ?? ""))})`,
+      ];
       break;
     default:
       own = text ? [line] : [];
@@ -702,7 +878,11 @@ function renderSiblings(nodes: BlockTreeNode[]): string[] {
     else if (n.type === "checkListItem") marker = `- [${n.props.checked ? "x" : " "}] `;
     const out = renderBlock(n, marker);
     if (!out.length) continue;
-    const tight = prev && LIST_TYPES.has(prev.type) && LIST_TYPES.has(n.type) && listFamily(prev.type) === listFamily(n.type);
+    const tight =
+      prev &&
+      LIST_TYPES.has(prev.type) &&
+      LIST_TYPES.has(n.type) &&
+      listFamily(prev.type) === listFamily(n.type);
     if (prev && !tight) lines.push("");
     lines.push(...out);
     prev = n;
@@ -731,10 +911,18 @@ export function blocksToCompact(blocks: Iterable<Block>): CompactBlock[] {
           parent_id: n.parent_id,
           type: n.type,
           props: n.props,
-          ...(headerCount > 0 && allRows.length > 0 ? { headers: allRows[0], rows: allRows.slice(1) } : { rows: allRows }),
+          ...(headerCount > 0 && allRows.length > 0
+            ? { headers: allRows[0], rows: allRows.slice(1) }
+            : { rows: allRows }),
         });
       } else {
-        out.push({ id: n.id, parent_id: n.parent_id, type: n.type, props: n.props, md: inlineNodesToMarkdown(n.content) });
+        out.push({
+          id: n.id,
+          parent_id: n.parent_id,
+          type: n.type,
+          props: n.props,
+          md: inlineNodesToMarkdown(n.content),
+        });
       }
       walk(n.children);
     }
@@ -762,7 +950,11 @@ export function extractMentions(blocks: Iterable<Block>): string[] {
 }
 
 /** Build a table Content object from simple string headers/rows (used by MCP/CLI). */
-export function compactContentToBlockContent(input: { md?: string; headers?: string[]; rows?: string[][] }): BlockContent {
+export function compactContentToBlockContent(input: {
+  md?: string;
+  headers?: string[];
+  rows?: string[][];
+}): BlockContent {
   if (input.headers || input.rows) {
     const allRows: string[][] = [];
     if (input.headers) allRows.push(input.headers);
