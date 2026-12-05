@@ -4,7 +4,14 @@ import type { Block } from "@artifact/core";
 
 let seq = 0;
 const key = () => `c${String(++seq).padStart(4, "0")}`;
-const p = (id: string, text: string): Block => ({ id, parent_id: null, sort_key: key(), type: "paragraph", props: {}, content: [{ type: "text", text }] });
+const p = (id: string, text: string): Block => ({
+  id,
+  parent_id: null,
+  sort_key: key(),
+  type: "paragraph",
+  props: {},
+  content: [{ type: "text", text }],
+});
 const code = (id: string, language: string | undefined, text: string): Block => ({
   id,
   parent_id: null,
@@ -16,9 +23,17 @@ const code = (id: string, language: string | undefined, text: string): Block => 
 
 export const demo: Block[] = [
   p("d-p1", "依存を入れてから Worker を起動します。"),
-  code("d-sh", "bash", "bun install\nbun run db:migrate\nbunx wrangler dev --persist-to .wrangler/state --port 8787"),
+  code(
+    "d-sh",
+    "bash",
+    "bun install\nbun run db:migrate\nbunx wrangler dev --persist-to .wrangler/state --port 8787",
+  ),
   p("d-p2", "設定はこれだけです。"),
-  code("d-json", "json", '{\n  "mcpServers": {\n    "artifacts": { "type": "http", "url": "https://mcp.example.com/mcp" }\n  }\n}'),
+  code(
+    "d-json",
+    "json",
+    '{\n  "mcpServers": {\n    "artifacts": { "type": "http", "url": "https://mcp.example.com/mcp" }\n  }\n}',
+  ),
 ];
 
 const LONG_FIRST = `curl -sS -X POST "https://hooks.northwind-industries-holdings.example.com/services/T01ABCDEF/B02GHIJKL/xYz123AbC456dEf789GhI012?channel=release-notes&notify=bartholomew.fitzgerald%40northwind-industries-holdings.example.com" -d @payload.json
@@ -48,8 +63,10 @@ const GIT_DIFF = `diff --git a/web/src/styles.css b/web/src/styles.css
 
 const CRLF = "all: build\r\n\r\nbuild:\r\n\tbun run build\r\n\tbunx wrangler deploy\r\n";
 
-const LOG = Array.from({ length: 400 }, (_, i) =>
-  `[wrangler:info] ${String(i % 24).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}:07 GET /api/docs/art_9f81ccfe0407a4c5/ops?since=${268 + i} 200 OK (${(i * 7) % 90 + 3}ms)`,
+const LOG = Array.from(
+  { length: 400 },
+  (_, i) =>
+    `[wrangler:info] ${String(i % 24).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}:07 GET /api/docs/art_9f81ccfe0407a4c5/ops?since=${268 + i} 200 OK (${((i * 7) % 90) + 3}ms)`,
 ).join("\n");
 
 export const worst: Block[] = [
@@ -61,7 +78,7 @@ export const worst: Block[] = [
   code("w-title", 'ts title="patch.ts"', 'await client.callTool({ name: "patch_doc" });'),
   code("w-upper", "TS", "const rev: number = 358;"),
   code("w-alias", "sh", "export ARTIFACT_URL=https://artifacts.example.com"),
-  code("w-cpp", "C++", "std::vector<std::string> ids{\"blk_1\", \"blk_2\"};"),
+  code("w-cpp", "C++", 'std::vector<std::string> ids{"blk_1", "blk_2"};'),
   code("w-mermaid", "mermaid", "graph LR\n  Browser --> DocRoom\n  MCP --> DocRoom"),
   p("w-p3", "空のコードブロック、1 文字、言語なし:"),
   code("w-empty", "bash", ""),
@@ -82,7 +99,11 @@ export const worst: Block[] = [
 export const empty: Block[] = [code("e-empty", undefined, "")];
 export const one: Block[] = [code("o-one", "bash", "bun install")];
 export const many: Block[] = Array.from({ length: 300 }, (_, i) =>
-  code(`m-${i}`, ["typescript", "bash", "json"][i % 3], `const block${i} = await read("blk_${String(i).padStart(12, "0")}");`),
+  code(
+    `m-${i}`,
+    ["typescript", "bash", "json"][i % 3],
+    `const block${i} = await read("blk_${String(i).padStart(12, "0")}");`,
+  ),
 );
 
 export const FIXTURES = { demo, worst, empty, one, many } as const;

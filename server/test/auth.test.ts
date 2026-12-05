@@ -21,7 +21,11 @@ let keys: CryptoKeyPair;
 async function jwt(aud: string, exp = Math.floor(Date.now() / 1000) + 60) {
   const head = b64url(JSON.stringify({ alg: "RS256", kid: "k1" }));
   const body = b64url(JSON.stringify({ aud: [aud], exp, email: "me@example.com" }));
-  const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", keys.privateKey, new TextEncoder().encode(`${head}.${body}`));
+  const sig = await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5",
+    keys.privateKey,
+    new TextEncoder().encode(`${head}.${body}`),
+  );
   return `${head}.${body}.${b64url(new Uint8Array(sig))}`;
 }
 
@@ -29,11 +33,17 @@ const req = (url: string, headers: Record<string, string>) => ({
   env,
   req: { url, header: (n: string) => headers[n.toLowerCase()] },
 });
-const call = (headers: Record<string, string>) => authenticateMcp(req("https://mcp.example.com/mcp", headers));
+const call = (headers: Record<string, string>) =>
+  authenticateMcp(req("https://mcp.example.com/mcp", headers));
 
 beforeAll(async () => {
   keys = (await crypto.subtle.generateKey(
-    { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+    {
+      name: "RSASSA-PKCS1-v1_5",
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: "SHA-256",
+    },
     true,
     ["sign", "verify"],
   )) as CryptoKeyPair;
@@ -47,7 +57,10 @@ afterAll(() => vi.unstubAllGlobals());
 
 describe("authenticateMcp", () => {
   it("accepts an Access JWT for the MCP app, even beside Access's own bearer", async () => {
-    const actor = await call({ "cf-access-jwt-assertion": await jwt(MCP_AUD), authorization: "Bearer oauth:xyz" });
+    const actor = await call({
+      "cf-access-jwt-assertion": await jwt(MCP_AUD),
+      authorization: "Bearer oauth:xyz",
+    });
     expect(actor).toMatchObject({ id: "agent:mcp:me@example.com", kind: "agent" });
   });
 
@@ -60,16 +73,23 @@ describe("authenticateMcp", () => {
   });
 
   it("still accepts ARTIFACT_TOKEN and rejects a wrong one", async () => {
-    expect(await call({ authorization: "Bearer secret" })).toMatchObject({ id: "agent:mcp", kind: "agent" });
+    expect(await call({ authorization: "Bearer secret" })).toMatchObject({
+      id: "agent:mcp",
+      kind: "agent",
+    });
     expect(await call({ authorization: "Bearer nope" })).toBeNull();
   });
 });
 
 describe("authenticateUser", () => {
-  const web = (token: string) => authenticateUser(req("https://app.example.com/api/docs", { "cf-access-jwt-assertion": token }));
+  const web = (token: string) =>
+    authenticateUser(req("https://app.example.com/api/docs", { "cf-access-jwt-assertion": token }));
 
   it("accepts an Access JWT for the web app and rejects one for the MCP app", async () => {
-    expect(await web(await jwt(WEB_AUD))).toMatchObject({ id: "human:me@example.com", kind: "human" });
+    expect(await web(await jwt(WEB_AUD))).toMatchObject({
+      id: "human:me@example.com",
+      kind: "human",
+    });
     expect(await web(await jwt(MCP_AUD))).toBeNull();
   });
 });

@@ -7,19 +7,33 @@ import { renderMath, renderMermaid } from "./rich-render";
 const supportedLanguages: Record<string, { name: string; aliases?: string[] }> = {
   text: { name: "Plain text", aliases: ["txt", "plaintext", "plain"] },
   math: { name: "Math" },
-  ...Object.fromEntries(bundledLanguagesInfo.map((l) => [l.id, { name: l.name, aliases: l.aliases }])),
+  ...Object.fromEntries(
+    bundledLanguagesInfo.map((l) => [l.id, { name: l.name, aliases: l.aliases }]),
+  ),
 };
 
 // Stored languages may be aliases ("bash", "ts"); the picker only has ids.
-const LANGUAGE_IDS = new Map(Object.entries(supportedLanguages).flatMap(([id, { aliases = [] }]) => [[id, id], ...aliases.map((a) => [a, id] as [string, string])]));
+const LANGUAGE_IDS = new Map(
+  Object.entries(supportedLanguages).flatMap(([id, { aliases = [] }]) => [
+    [id, id],
+    ...aliases.map((a) => [a, id] as [string, string]),
+  ]),
+);
 
 // lucide icons, inlined because this block renders without React.
 const svg = (cls: string, width: number, body: string) =>
   `<svg class="${cls}" xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 const ICONS =
-  svg("copy-icon-copy", 1.75, '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>') +
-  svg("copy-icon-check", 2, '<path d="M20 6 9 17l-5-5"/>');
-const CODE_ICON = svg("", 1.75, '<path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/>');
+  svg(
+    "copy-icon-copy",
+    1.75,
+    '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  ) + svg("copy-icon-check", 2, '<path d="M20 6 9 17l-5-5"/>');
+const CODE_ICON = svg(
+  "",
+  1.75,
+  '<path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/>',
+);
 const ALIGN_ICONS = {
   left: svg("", 1.75, '<path d="M15 12H3"/><path d="M17 18H3"/><path d="M21 6H3"/>'),
   center: svg("", 1.75, '<path d="M17 12H7"/><path d="M19 18H5"/><path d="M21 6H3"/>'),
@@ -65,7 +79,12 @@ function toolButton(label: string, html: string, onClick: () => void) {
 }
 
 /** A segmented control for one block prop; changing it re-renders the block. */
-function segmented(label: string, options: { value: string; label: string; html: string }[], current: string, set: (v: string) => void) {
+function segmented(
+  label: string,
+  options: { value: string; label: string; html: string }[],
+  current: string,
+  set: (v: string) => void,
+) {
   const group = document.createElement("div");
   group.className = "artifact-code-seg";
   group.setAttribute("role", "group");
@@ -91,16 +110,25 @@ export function CodeBlock() {
         import("shiki/engine/javascript"),
       ]);
       // JS regex engine: no WASM download.
-      const highlighter = await createHighlighter({ themes: ["github-light"], langs: [], langAlias: { math: "latex" }, engine: createJavaScriptRegexEngine() });
+      const highlighter = await createHighlighter({
+        themes: ["github-light"],
+        langs: [],
+        langAlias: { math: "latex" },
+        engine: createJavaScriptRegexEngine(),
+      });
       // shiki lists the "math" alias as loaded before LaTeX itself is, so BlockNote would skip
       // loading it and highlighting would throw. Report the alias only once LaTeX is in.
       const loaded = highlighter.getLoadedLanguages.bind(highlighter);
-      highlighter.getLoadedLanguages = () => loaded().filter((l) => l !== "math" || loaded().includes("latex"));
+      highlighter.getLoadedLanguages = () =>
+        loaded().filter((l) => l !== "math" || loaded().includes("latex"));
       return highlighter;
     },
   });
   // Doc-level look, saved on the block: equation alignment and diagram layout.
-  const propSchema = spec.config.propSchema as Record<string, { default: string; values?: readonly string[] }>;
+  const propSchema = spec.config.propSchema as Record<
+    string,
+    { default: string; values?: readonly string[] }
+  >;
   propSchema.align = { default: "center", values: ["center", "left"] };
   propSchema.view = { default: "sheet", values: ["sheet", "split"] };
 
@@ -140,12 +168,16 @@ export function CodeBlock() {
         else delete preview.dataset.source;
         toggle.setAttribute("aria-pressed", String(open));
       };
-      const toggle = toolButton(lang === "math" ? "Show TeX source" : "Show Mermaid source", CODE_ICON, () => {
-        const open = !("source" in preview.dataset);
-        setOpen(open);
-        if (open && editable) editor.setTextCursorPosition(block.id, "end");
-        if (open && editable) editor.focus();
-      });
+      const toggle = toolButton(
+        lang === "math" ? "Show TeX source" : "Show Mermaid source",
+        CODE_ICON,
+        () => {
+          const open = !("source" in preview.dataset);
+          setOpen(open);
+          if (open && editable) editor.setTextCursorPosition(block.id, "end");
+          if (open && editable) editor.focus();
+        },
+      );
       toggle.classList.add("artifact-code-toggle");
 
       if (editable) {
@@ -154,17 +186,27 @@ export function CodeBlock() {
         if (pick) tools.append(pick);
         if (lang === "math") {
           tools.append(
-            segmented("Equation alignment", [
-              { value: "left", label: "Align left", html: ALIGN_ICONS.left },
-              { value: "center", label: "Align center", html: ALIGN_ICONS.center },
-            ], props.align, (align) => editor.updateBlock(block.id, { props: { align } as never })),
+            segmented(
+              "Equation alignment",
+              [
+                { value: "left", label: "Align left", html: ALIGN_ICONS.left },
+                { value: "center", label: "Align center", html: ALIGN_ICONS.center },
+              ],
+              props.align,
+              (align) => editor.updateBlock(block.id, { props: { align } as never }),
+            ),
           );
         } else {
           tools.append(
-            segmented("Diagram layout", [
-              { value: "sheet", label: "Sheet: source on demand", html: "Sheet" },
-              { value: "split", label: "Split: source beside the diagram", html: "Split" },
-            ], props.view, (view) => editor.updateBlock(block.id, { props: { view } as never })),
+            segmented(
+              "Diagram layout",
+              [
+                { value: "sheet", label: "Sheet: source on demand", html: "Sheet" },
+                { value: "split", label: "Split: source beside the diagram", html: "Split" },
+              ],
+              props.view,
+              (view) => editor.updateBlock(block.id, { props: { view } as never }),
+            ),
           );
         }
       }
@@ -180,7 +222,10 @@ export function CodeBlock() {
 
       const markOverflow = () => {
         output.toggleAttribute("data-overflow", output.scrollWidth > output.clientWidth + 1);
-        output.toggleAttribute("data-end", output.scrollLeft + output.clientWidth >= output.scrollWidth - 1);
+        output.toggleAttribute(
+          "data-end",
+          output.scrollLeft + output.clientWidth >= output.scrollWidth - 1,
+        );
       };
       output.addEventListener("scroll", markOverflow, { passive: true });
       let seq = 0;

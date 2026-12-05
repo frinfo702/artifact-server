@@ -28,7 +28,12 @@ export type Op =
   | { type: "block.insert"; block: Block }
   | { type: "block.delete"; block_id: string }
   | { type: "block.move"; block_id: string; parent_id: string | null; sort_key: string }
-  | { type: "block.set_props"; block_id: string; block_type?: BlockType; patch: Record<string, unknown> }
+  | {
+      type: "block.set_props";
+      block_id: string;
+      block_type?: BlockType;
+      patch: Record<string, unknown>;
+    }
   | { type: "block.text_op"; block_id: string; delta: TextDeltaOp[] }
   | { type: "block.replace_content"; block_id: string; content: BlockContent }
   | { type: "doc.rename"; title: string };
@@ -149,9 +154,7 @@ export function inlineLength(nodes: InlineNode[]): number {
 
 export function inlinePlainText(content: BlockContent): string {
   if (isTableContent(content)) {
-    return content.rows
-      .map((r) => r.cells.map((c) => inlinePlainText(c)).join(" "))
-      .join(" ");
+    return content.rows.map((r) => r.cells.map((c) => inlinePlainText(c)).join(" ")).join(" ");
   }
   return content
     .map((n) => {
@@ -281,7 +284,9 @@ function collectSubtreePreOrder(state: DocState, rootId: string): Block[] {
     childrenByParent.set(b.parent_id, arr);
   }
   for (const arr of childrenByParent.values()) {
-    arr.sort((a, b) => compareSortKey(a.sort_key, b.sort_key) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    arr.sort(
+      (a, b) => compareSortKey(a.sort_key, b.sort_key) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    );
   }
   const result: Block[] = [];
   const visit = (id: string) => {
@@ -381,7 +386,11 @@ export function applyOp(state: DocState, op: Op): { state: DocState; inverse: Op
         else nextProps[k] = cloneValue(v);
       }
       const nextType = op.block_type ?? existing.type;
-      const updated: Block = { ...existing, type: nextType, props: normalizeBlockProps(nextType, nextProps) };
+      const updated: Block = {
+        ...existing,
+        type: nextType,
+        props: normalizeBlockProps(nextType, nextProps),
+      };
       return {
         state: { ...state, blocks: { ...state.blocks, [existing.id]: updated } },
         inverse: [

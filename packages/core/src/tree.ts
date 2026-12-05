@@ -183,7 +183,11 @@ export function diffInlineToTextDelta(prev: InlineNode[], next: InlineNode[]): T
 /**
  * Compute minimal Ops transforming `prev` DocState into an updated tree + title.
  */
-export function diffTreeToOps(prev: DocState, nextTitle: string | null, nextTree: TreeInputNode[]): Op[] {
+export function diffTreeToOps(
+  prev: DocState,
+  nextTitle: string | null,
+  nextTree: TreeInputNode[],
+): Op[] {
   const ops: Op[] = [];
   if (nextTitle !== null && nextTitle !== prev.title) {
     ops.push({ type: "doc.rename", title: nextTitle });

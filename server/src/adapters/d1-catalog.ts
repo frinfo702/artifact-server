@@ -4,7 +4,11 @@ import type { ShareMode, ShareRole } from "../errors.js";
 export class D1CatalogStore implements CatalogStore {
   constructor(private readonly db: D1Database) {}
 
-  async list(opts: { kind?: "doc" | "design"; q?: string; limit?: number }): Promise<CatalogItem[]> {
+  async list(opts: {
+    kind?: "doc" | "design";
+    q?: string;
+    limit?: number;
+  }): Promise<CatalogItem[]> {
     const limit = Math.min(100, Math.max(1, opts.limit ?? 50));
     const q = opts.q?.trim();
     if (q) {
@@ -20,14 +24,20 @@ export class D1CatalogStore implements CatalogStore {
         `WHERE artifacts_fts MATCH ?1 AND a.deleted_at IS NULL ` +
         `AND (?2 IS NULL OR a.kind = ?2) ` +
         `ORDER BY bm25(artifacts_fts), a.updated_at DESC LIMIT ?3`;
-      const res = await this.db.prepare(sql).bind(tokens, opts.kind ?? null, limit).all<CatalogItem>();
+      const res = await this.db
+        .prepare(sql)
+        .bind(tokens, opts.kind ?? null, limit)
+        .all<CatalogItem>();
       return res.results ?? [];
     }
     const sql =
       `SELECT id AS artifact_id, kind, title, rev, share_mode, share_role, updated_at ` +
       `FROM artifacts WHERE deleted_at IS NULL AND (?1 IS NULL OR kind = ?1) ` +
       `ORDER BY updated_at DESC LIMIT ?2`;
-    const res = await this.db.prepare(sql).bind(opts.kind ?? null, limit).all<CatalogItem>();
+    const res = await this.db
+      .prepare(sql)
+      .bind(opts.kind ?? null, limit)
+      .all<CatalogItem>();
     return res.results ?? [];
   }
 

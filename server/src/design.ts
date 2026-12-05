@@ -62,7 +62,9 @@ export async function publishDesign(
     if (!art) throw new NotFoundError(`no artifact ${artifactId}`);
     if (art.kind !== "design") throw new InvalidError(`${artifactId} is not a design`);
     if (input.base_version && input.base_version !== art.current_version_id) {
-      throw new ConflictError(`current version is ${art.current_version_id}, not ${input.base_version}`);
+      throw new ConflictError(
+        `current version is ${art.current_version_id}, not ${input.base_version}`,
+      );
     }
     prevVersionId = art.current_version_id;
     title = title ?? art.title;
@@ -143,10 +145,9 @@ export async function publishDesign(
         `rev = artifacts.rev + 1, plain_text = excluded.plain_text, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
     ).bind(artifactId, title, versionId),
     env.DB.prepare(`DELETE FROM artifacts_fts WHERE artifact_id = ?1`).bind(artifactId),
-    env.DB.prepare(`INSERT INTO artifacts_fts (artifact_id, title, plain_text) VALUES (?1, ?2, ?2)`).bind(
-      artifactId,
-      title,
-    ),
+    env.DB.prepare(
+      `INSERT INTO artifacts_fts (artifact_id, title, plain_text) VALUES (?1, ?2, ?2)`,
+    ).bind(artifactId, title),
     env.DB.prepare(
       `INSERT INTO design_versions (id, artifact_id, number, content_token, message) VALUES (?1, ?2, NULL, ?3, NULL)`,
     ).bind(versionId, artifactId, contentToken),
@@ -164,7 +165,12 @@ export async function publishDesign(
   return await readDesign(env, artifactId);
 }
 
-export async function readDesign(env: Env, artifactId: string, checkpoint?: number, filePath?: string) {
+export async function readDesign(
+  env: Env,
+  artifactId: string,
+  checkpoint?: number,
+  filePath?: string,
+) {
   const art = await env.DB.prepare(
     `SELECT id, kind, title, current_version_id, share_mode, share_role, share_token, updated_at FROM artifacts WHERE id = ?1 AND deleted_at IS NULL`,
   )
@@ -186,12 +192,24 @@ export async function readDesign(env: Env, artifactId: string, checkpoint?: numb
         `SELECT id, number, content_token, message, created_at FROM design_versions WHERE artifact_id = ?1 AND number = ?2`,
       )
         .bind(artifactId, checkpoint)
-        .first<{ id: string; number: number | null; content_token: string; message: string | null; created_at: string }>()
+        .first<{
+          id: string;
+          number: number | null;
+          content_token: string;
+          message: string | null;
+          created_at: string;
+        }>()
     : await env.DB.prepare(
         `SELECT id, number, content_token, message, created_at FROM design_versions WHERE id = ?1`,
       )
         .bind(art.current_version_id)
-        .first<{ id: string; number: number | null; content_token: string; message: string | null; created_at: string }>();
+        .first<{
+          id: string;
+          number: number | null;
+          content_token: string;
+          message: string | null;
+          created_at: string;
+        }>();
 
   if (!ver) throw new NotFoundError(`version not found for ${artifactId}`);
 
@@ -211,7 +229,10 @@ export async function readDesign(env: Env, artifactId: string, checkpoint?: numb
       const obj = await blobs.get(target.sha256);
       fileOut = { path: target.path, text: obj ? await new Response(obj.body).text() : "" };
     } else {
-      fileOut = { path: target.path, url: `${env.CONTENT_ORIGIN}/v/${ver.content_token}/${target.path}` };
+      fileOut = {
+        path: target.path,
+        url: `${env.CONTENT_ORIGIN}/v/${ver.content_token}/${target.path}`,
+      };
     }
   }
 

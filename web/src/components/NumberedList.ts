@@ -18,7 +18,9 @@ function decorations(doc: PMNode) {
       if (content?.type.name === "numberedListItem") {
         const start = content.attrs.start as number | undefined;
         const index = start != null || prev === null ? (start ?? 1) : prev + 1;
-        decos.push(Decoration.node(pos + 1, pos + 1 + content.nodeSize, { "data-index": String(index) }));
+        decos.push(
+          Decoration.node(pos + 1, pos + 1 + content.nodeSize, { "data-index": String(index) }),
+        );
         prev = index;
       } else {
         prev = null;
@@ -29,7 +31,9 @@ function decorations(doc: PMNode) {
       });
     });
   };
-  doc.forEach((node, o) => node.type.name === "blockGroup" && walk(node, o + 1));
+  doc.forEach((node, o) => {
+    if (node.type.name === "blockGroup") walk(node, o + 1);
+  });
   return DecorationSet.create(doc, decos);
 }
 
@@ -37,7 +41,9 @@ export function NumberedListBlock() {
   const spec = createNumberedListItemBlockSpec();
   for (const ext of spec.extensions ?? []) {
     // Extensions are factories returning one shared object; swap the indexing plugin on it.
-    const e = (typeof ext === "function" ? (ext as () => unknown)() : ext) as { prosemirrorPlugins?: unknown[] };
+    const e = (typeof ext === "function" ? (ext as () => unknown)() : ext) as {
+      prosemirrorPlugins?: unknown[];
+    };
     if (!e.prosemirrorPlugins?.length) continue;
     // ponytail: recomputes the whole doc on each change; fine for documents, cache per group if it ever shows in profiles.
     e.prosemirrorPlugins = [
@@ -47,7 +53,11 @@ export function NumberedListBlock() {
           init: (_c, state) => decorations(state.doc),
           apply: (tr, prev) => (tr.docChanged ? decorations(tr.doc) : prev),
         },
-        props: { decorations(state) { return this.getState(state); } },
+        props: {
+          decorations(state) {
+            return this.getState(state);
+          },
+        },
       }),
     ];
   }

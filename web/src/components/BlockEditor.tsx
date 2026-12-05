@@ -7,7 +7,11 @@ import {
   defaultInlineContentSpecs,
   defaultStyleSpecs,
 } from "@blocknote/core";
-import { filterSuggestionItems, SideMenuExtension, SuggestionMenu } from "@blocknote/core/extensions";
+import {
+  filterSuggestionItems,
+  SideMenuExtension,
+  SuggestionMenu,
+} from "@blocknote/core/extensions";
 import {
   BasicTextStyleButton,
   BlockTypeSelect,
@@ -148,7 +152,9 @@ function coreTreeNodeToBn(node: BlockTreeNode): any {
         cells: r.cells.map((c, i) => {
           // GFM column alignment lives on each cell in BlockNote.
           const align = (node.content as TableContent).columnAlign?.[i];
-          return align ? { type: "tableCell", props: { textAlignment: align }, content: coreInlineToBn(c) } : coreInlineToBn(c);
+          return align
+            ? { type: "tableCell", props: { textAlignment: align }, content: coreInlineToBn(c) }
+            : coreInlineToBn(c);
         }),
       })),
     };
@@ -199,7 +205,9 @@ const ADDED_DEFAULTS: Record<string, Record<string, unknown>> = {
 function withoutDefaults(type: string, props: Record<string, unknown>) {
   const defaults = ADDED_DEFAULTS[type];
   if (!defaults) return props;
-  return Object.fromEntries(Object.entries(props).filter(([k, v]) => !(k in defaults) || defaults[k] !== v));
+  return Object.fromEntries(
+    Object.entries(props).filter(([k, v]) => !(k in defaults) || defaults[k] !== v),
+  );
 }
 
 export function bnBlocksToTreeInput(bnBlocks: any[]): TreeInputNode[] {
@@ -336,7 +344,11 @@ function MinimalSideMenu() {
 
 function MinimalTableHandle(props: TableHandleProps) {
   return (
-    <div className={props.orientation === "column" ? "artifact-table-col-handle" : "artifact-table-row-handle"}>
+    <div
+      className={
+        props.orientation === "column" ? "artifact-table-col-handle" : "artifact-table-row-handle"
+      }
+    >
       <TableHandle {...props}>
         <GripVertical className="size-2.5" strokeWidth={1.6} data-test="tableHandle" />
       </TableHandle>
@@ -387,9 +399,11 @@ export function BlockEditor({
 }: BlockEditorProps) {
   const suppressRef = useRef(false);
   const containerRef = useRef<HTMLDivElement>(null);
-  const [guestBubble, setGuestBubble] = useState<{ top: number; left: number; anchor: CommentAnchor } | null>(
-    null,
-  );
+  const [guestBubble, setGuestBubble] = useState<{
+    top: number;
+    left: number;
+    anchor: CommentAnchor;
+  } | null>(null);
 
   const initialBn = useMemo(() => coreBlocksToBn(initialBlocks), [docKey]);
 
@@ -403,11 +417,15 @@ export function BlockEditor({
   );
 
   // Footnote numbers and texts, shared by refs and notes; recomputed whenever the doc changes.
-  const refreshFootnotes = useCallback(() => setFootnoteNotes(collectFootnotes(editor.document)), [editor]);
+  const refreshFootnotes = useCallback(
+    () => setFootnoteNotes(collectFootnotes(editor.document)),
+    [editor],
+  );
   useEffect(refreshFootnotes, [refreshFootnotes, externalBlocksSignal?.seq]);
 
   const getSlashItems = useCallback(
-    async (query: string) => slashItems(editor, query, () => editor.getExtension(SuggestionMenu)?.openSuggestionMenu(":")),
+    async (query: string) =>
+      slashItems(editor, query, () => editor.getExtension(SuggestionMenu)?.openSuggestionMenu(":")),
     [editor],
   );
 
@@ -468,11 +486,11 @@ export function BlockEditor({
       }
       const rect = range.getBoundingClientRect();
       const containerRect = containerRef.current.getBoundingClientRect();
-      const el =
-        (range.startContainer instanceof Element
+      const el = (
+        range.startContainer instanceof Element
           ? range.startContainer
           : range.startContainer.parentElement
-        )?.closest<HTMLElement>("[data-id]");
+      )?.closest<HTMLElement>("[data-id]");
       const blockId = el?.dataset.id;
       if (!blockId) return;
       setGuestBubble({
@@ -508,6 +526,7 @@ export function BlockEditor({
   }, [peers, highlightedBlockId]);
 
   const CustomToolbar = useCallback(() => {
+    // biome-ignore lint/correctness/useHookAtTopLevel: CustomToolbar is a component, rendered by the toolbar.
     const Components = useComponentsContext()!;
     return (
       <FormattingToolbar>

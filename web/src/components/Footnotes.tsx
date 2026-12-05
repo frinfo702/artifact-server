@@ -28,7 +28,15 @@ const useNotes = () => useSyncExternalStore(subscribe, () => notesByLabel);
 const plain = (content: unknown): string =>
   Array.isArray(content)
     ? content
-        .map((c: any) => (c.type === "text" ? c.text : c.type === "link" ? plain(c.content) : c.type === "math" ? c.props?.latex : ""))
+        .map((c: any) =>
+          c.type === "text"
+            ? c.text
+            : c.type === "link"
+              ? plain(c.content)
+              : c.type === "math"
+                ? c.props?.latex
+                : "",
+        )
         .join("")
     : "";
 
@@ -38,15 +46,29 @@ export function collectFootnotes(blocks: any[]): Map<string, NoteInfo> {
   const notes = new Map<string, { text: string; blockId: string }>();
   const walk = (bs: any[]) => {
     for (const b of bs) {
-      if (b.type === "footnote") notes.set(String(b.props.label), { text: plain(b.content), blockId: b.id });
-      const inline = Array.isArray(b.content) ? b.content : (b.content?.rows ?? []).flatMap((r: any) => r.cells.flatMap((c: any) => (Array.isArray(c) ? c : c.content ?? [])));
-      for (const c of inline) if (c.type === "footnoteRef" && !order.includes(c.props.label)) order.push(c.props.label);
+      if (b.type === "footnote")
+        notes.set(String(b.props.label), { text: plain(b.content), blockId: b.id });
+      const inline = Array.isArray(b.content)
+        ? b.content
+        : (b.content?.rows ?? []).flatMap((r: any) =>
+            r.cells.flatMap((c: any) => (Array.isArray(c) ? c : (c.content ?? []))),
+          );
+      for (const c of inline)
+        if (c.type === "footnoteRef" && !order.includes(c.props.label)) order.push(c.props.label);
       walk(b.children ?? []);
     }
   };
   walk(blocks);
-  const numbered = [...order.filter((l) => notes.has(l)), ...[...notes.keys()].filter((l) => !order.includes(l))];
-  return new Map(numbered.map((label, i) => [label, { n: i + 1, ...notes.get(label)!, referenced: order.includes(label) }]));
+  const numbered = [
+    ...order.filter((l) => notes.has(l)),
+    ...[...notes.keys()].filter((l) => !order.includes(l)),
+  ];
+  return new Map(
+    numbered.map((label, i) => [
+      label,
+      { n: i + 1, ...notes.get(label)!, referenced: order.includes(label) },
+    ]),
+  );
 }
 
 /** Smallest numeric label not yet used, for a new footnote. */
@@ -58,7 +80,10 @@ export function nextFootnoteLabel(): string {
 
 function flash(el: Element | null | undefined) {
   if (!(el instanceof HTMLElement)) return;
-  el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  el.scrollIntoView({
+    block: "center",
+    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+  });
   el.dataset.flash = "";
   window.setTimeout(() => delete el.dataset.flash, 1200);
 }
@@ -66,7 +91,21 @@ function flash(el: Element | null | undefined) {
 // Shared across refs: once a card has been open, the next one opens with no delay and no animation.
 let warmUntil = 0;
 
-function Card({ info, anchor, id, onEnter, onLeave, instant }: { info: NoteInfo | undefined; anchor: HTMLElement; id: string; onEnter: () => void; onLeave: () => void; instant: boolean }) {
+function Card({
+  info,
+  anchor,
+  id,
+  onEnter,
+  onLeave,
+  instant,
+}: {
+  info: NoteInfo | undefined;
+  anchor: HTMLElement;
+  id: string;
+  onEnter: () => void;
+  onLeave: () => void;
+  instant: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number; origin: string } | null>(null);
   useLayoutEffect(() => {
@@ -95,7 +134,11 @@ function Card({ info, anchor, id, onEnter, onLeave, instant }: { info: NoteInfo 
       id={id}
       className="fn-card"
       data-instant={instant || undefined}
-      style={pos ? { left: pos.left, top: pos.top, transformOrigin: pos.origin } : { visibility: "hidden" }}
+      style={
+        pos
+          ? { left: pos.left, top: pos.top, transformOrigin: pos.origin }
+          : { visibility: "hidden" }
+      }
       onPointerEnter={onEnter}
       onPointerLeave={onLeave}
     >
@@ -147,7 +190,12 @@ function Ref({ label }: { label: string }) {
   // No note with this label (yet): show what was written, like GitHub does.
   if (!info) {
     return (
-      <sup className="fn-ref" data-fn-ref={label} data-missing="" title="No footnote with this label">
+      <sup
+        className="fn-ref"
+        data-fn-ref={label}
+        data-missing=""
+        title="No footnote with this label"
+      >
         [^{label}]
       </sup>
     );
@@ -174,7 +222,14 @@ function Ref({ label }: { label: string }) {
         {info?.n ?? "?"}
       </button>
       {open && btn.current && (
-        <Card info={info} anchor={btn.current} id={cardId} instant={open.instant} onEnter={() => window.clearTimeout(timer.current)} onLeave={() => hide(true)} />
+        <Card
+          info={info}
+          anchor={btn.current}
+          id={cardId}
+          instant={open.instant}
+          onEnter={() => window.clearTimeout(timer.current)}
+          onLeave={() => hide(true)}
+        />
       )}
     </sup>
   );

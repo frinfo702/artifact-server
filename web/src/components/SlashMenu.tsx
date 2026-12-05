@@ -50,9 +50,12 @@ interface Item {
   run: (editor: Editor, openEmoji: () => void) => void;
 }
 
-const block = (type: string, props: Record<string, unknown> = {}) => (editor: Editor) =>
-  insertOrUpdateBlockForSlashMenu(editor, { type, props } as never);
-const style = (s: "kbd" | "sub" | "sup") => (editor: Editor) => editor.addStyles({ [s]: true } as never);
+const block =
+  (type: string, props: Record<string, unknown> = {}) =>
+  (editor: Editor) =>
+    insertOrUpdateBlockForSlashMenu(editor, { type, props } as never);
+const style = (s: "kbd" | "sub" | "sup") => (editor: Editor) =>
+  editor.addStyles({ [s]: true } as never);
 const headingIcons = [Heading1, Heading2, Heading3, Heading4, Heading5, Heading6];
 const alert = (kind: string, name: string, icon: LucideIcon, aliases: string[]): Item => ({
   id: kind,
@@ -65,23 +68,81 @@ const alert = (kind: string, name: string, icon: LucideIcon, aliases: string[]):
 });
 
 const ITEMS: Item[] = [
-  { id: "paragraph", name: "Text", group: "Text", icon: Pilcrow, md: "", aliases: ["paragraph", "p", "plain", "本文"], run: block("paragraph") },
-  ...headingIcons.map((icon, i): Item => ({
-    id: `h${i + 1}`,
-    name: `Heading ${i + 1}`,
+  {
+    id: "paragraph",
+    name: "Text",
     group: "Text",
-    icon,
-    md: "#".repeat(i + 1),
-    aliases: [`h${i + 1}`, "heading", "title", "見出し"],
-    run: block("heading", { level: i + 1 }),
-  })),
-  { id: "quote", name: "Quote", group: "Text", icon: TextQuote, md: ">", aliases: ["blockquote", "cite", "引用"], run: block("quote") },
-  { id: "divider", name: "Divider", group: "Text", icon: Minus, md: "---", aliases: ["hr", "rule", "line", "separator", "区切り"], run: block("divider") },
+    icon: Pilcrow,
+    md: "",
+    aliases: ["paragraph", "p", "plain", "本文"],
+    run: block("paragraph"),
+  },
+  ...headingIcons.map(
+    (icon, i): Item => ({
+      id: `h${i + 1}`,
+      name: `Heading ${i + 1}`,
+      group: "Text",
+      icon,
+      md: "#".repeat(i + 1),
+      aliases: [`h${i + 1}`, "heading", "title", "見出し"],
+      run: block("heading", { level: i + 1 }),
+    }),
+  ),
+  {
+    id: "quote",
+    name: "Quote",
+    group: "Text",
+    icon: TextQuote,
+    md: ">",
+    aliases: ["blockquote", "cite", "引用"],
+    run: block("quote"),
+  },
+  {
+    id: "divider",
+    name: "Divider",
+    group: "Text",
+    icon: Minus,
+    md: "---",
+    aliases: ["hr", "rule", "line", "separator", "区切り"],
+    run: block("divider"),
+  },
 
-  { id: "bullet", name: "Bullet list", group: "Lists", icon: List, md: "-", aliases: ["ul", "unordered", "list", "箇条書き"], run: block("bulletListItem") },
-  { id: "numbered", name: "Numbered list", group: "Lists", icon: ListOrdered, md: "1.", aliases: ["ol", "ordered", "list", "番号"], run: block("numberedListItem") },
-  { id: "task", name: "Task list", group: "Lists", icon: ListTodo, md: "- [ ]", aliases: ["todo", "checkbox", "check", "タスク"], run: block("checkListItem") },
-  { id: "toggle", name: "Toggle", group: "Lists", icon: ListCollapse, md: "<details>", aliases: ["details", "collapse", "fold", "summary", "折りたたみ"], run: block("toggleListItem") },
+  {
+    id: "bullet",
+    name: "Bullet list",
+    group: "Lists",
+    icon: List,
+    md: "-",
+    aliases: ["ul", "unordered", "list", "箇条書き"],
+    run: block("bulletListItem"),
+  },
+  {
+    id: "numbered",
+    name: "Numbered list",
+    group: "Lists",
+    icon: ListOrdered,
+    md: "1.",
+    aliases: ["ol", "ordered", "list", "番号"],
+    run: block("numberedListItem"),
+  },
+  {
+    id: "task",
+    name: "Task list",
+    group: "Lists",
+    icon: ListTodo,
+    md: "- [ ]",
+    aliases: ["todo", "checkbox", "check", "タスク"],
+    run: block("checkListItem"),
+  },
+  {
+    id: "toggle",
+    name: "Toggle",
+    group: "Lists",
+    icon: ListCollapse,
+    md: "<details>",
+    aliases: ["details", "collapse", "fold", "summary", "折りたたみ"],
+    run: block("toggleListItem"),
+  },
 
   alert("note", "Note", Info, ["info"]),
   alert("tip", "Tip", Lightbulb, ["hint"]),
@@ -89,14 +150,66 @@ const ITEMS: Item[] = [
   alert("warning", "Warning", TriangleAlert, ["warn", "attention"]),
   alert("caution", "Caution", OctagonAlert, ["danger", "error"]),
 
-  { id: "code", name: "Code block", group: "Code & math", icon: SquareCode, md: "```", aliases: ["snippet", "pre", "コード"], run: block("codeBlock") },
-  { id: "math", name: "Math block", group: "Code & math", icon: Sigma, md: "$$", aliases: ["latex", "tex", "katex", "equation", "数式"], run: block("codeBlock", { language: "math" }) },
-  { id: "mermaid", name: "Mermaid diagram", group: "Code & math", icon: Workflow, md: "```mermaid", aliases: ["diagram", "flowchart", "chart", "graph", "図"], run: block("codeBlock", { language: "mermaid" }) },
+  {
+    id: "code",
+    name: "Code block",
+    group: "Code & math",
+    icon: SquareCode,
+    md: "```",
+    aliases: ["snippet", "pre", "コード"],
+    run: block("codeBlock"),
+  },
+  {
+    id: "math",
+    name: "Math block",
+    group: "Code & math",
+    icon: Sigma,
+    md: "$$",
+    aliases: ["latex", "tex", "katex", "equation", "数式"],
+    run: block("codeBlock", { language: "math" }),
+  },
+  {
+    id: "mermaid",
+    name: "Mermaid diagram",
+    group: "Code & math",
+    icon: Workflow,
+    md: "```mermaid",
+    aliases: ["diagram", "flowchart", "chart", "graph", "図"],
+    run: block("codeBlock", { language: "mermaid" }),
+  },
 
-  { id: "table", name: "Table", group: "Media", icon: Table, md: "| |", aliases: ["grid", "表"], run: (editor) => insertOrUpdateBlockForSlashMenu(editor, { type: "table", content: { type: "tableContent", rows: [{ cells: ["", "", ""] }, { cells: ["", "", ""] }] } } as never) },
-  { id: "image", name: "Image", group: "Media", icon: Image, md: "![]()", aliases: ["img", "picture", "photo", "画像"], run: block("image") },
+  {
+    id: "table",
+    name: "Table",
+    group: "Media",
+    icon: Table,
+    md: "| |",
+    aliases: ["grid", "表"],
+    run: (editor) =>
+      insertOrUpdateBlockForSlashMenu(editor, {
+        type: "table",
+        content: { type: "tableContent", rows: [{ cells: ["", "", ""] }, { cells: ["", "", ""] }] },
+      } as never),
+  },
+  {
+    id: "image",
+    name: "Image",
+    group: "Media",
+    icon: Image,
+    md: "![]()",
+    aliases: ["img", "picture", "photo", "画像"],
+    run: block("image"),
+  },
 
-  { id: "inline-math", name: "Inline math", group: "Inline", icon: Radical, md: "$…$", aliases: ["math", "latex", "tex", "equation"], run: (editor) => editor.insertInlineContent([{ type: "math", props: { latex: "" } }] as never) },
+  {
+    id: "inline-math",
+    name: "Inline math",
+    group: "Inline",
+    icon: Radical,
+    md: "$…$",
+    aliases: ["math", "latex", "tex", "equation"],
+    run: (editor) => editor.insertInlineContent([{ type: "math", props: { latex: "" } }] as never),
+  },
   {
     id: "footnote",
     name: "Footnote",
@@ -111,14 +224,50 @@ const ITEMS: Item[] = [
       // After the last note, so the notes stay one list; otherwise at the very end.
       const doc = editor.document;
       const after = [...doc].reverse().find((b) => b.type === "footnote") ?? doc[doc.length - 1];
-      const [note] = editor.insertBlocks([{ type: "footnote", props: { label } }] as never, after, "after");
+      const [note] = editor.insertBlocks(
+        [{ type: "footnote", props: { label } }] as never,
+        after,
+        "after",
+      );
       editor.setTextCursorPosition(note, "end");
     },
   },
-  { id: "kbd", name: "Keyboard key", group: "Inline", icon: Keyboard, md: "<kbd>", aliases: ["key", "shortcut", "キー"], run: style("kbd") },
-  { id: "sub", name: "Subscript", group: "Inline", icon: Subscript, md: "<sub>", aliases: ["下付き"], run: style("sub") },
-  { id: "sup", name: "Superscript", group: "Inline", icon: Superscript, md: "<sup>", aliases: ["exponent", "上付き"], run: style("sup") },
-  { id: "emoji", name: "Emoji", group: "Inline", icon: Smile, md: ":rocket:", aliases: ["smile", "絵文字"], run: (_e, openEmoji) => openEmoji() },
+  {
+    id: "kbd",
+    name: "Keyboard key",
+    group: "Inline",
+    icon: Keyboard,
+    md: "<kbd>",
+    aliases: ["key", "shortcut", "キー"],
+    run: style("kbd"),
+  },
+  {
+    id: "sub",
+    name: "Subscript",
+    group: "Inline",
+    icon: Subscript,
+    md: "<sub>",
+    aliases: ["下付き"],
+    run: style("sub"),
+  },
+  {
+    id: "sup",
+    name: "Superscript",
+    group: "Inline",
+    icon: Superscript,
+    md: "<sup>",
+    aliases: ["exponent", "上付き"],
+    run: style("sup"),
+  },
+  {
+    id: "emoji",
+    name: "Emoji",
+    group: "Inline",
+    icon: Smile,
+    md: ":rocket:",
+    aliases: ["smile", "絵文字"],
+    run: (_e, openEmoji) => openEmoji(),
+  },
 ];
 
 function score(item: Item, q: string): number {
@@ -165,7 +314,11 @@ export function slashItems(editor: Editor, query: string, openEmoji: () => void)
 }
 
 /** Grouped: a vertical list in groups, icon + name + the Markdown it stands for. */
-export function GroupedSlashMenu({ items, selectedIndex, onItemClick }: SuggestionMenuProps<SlashItem>) {
+export function GroupedSlashMenu({
+  items,
+  selectedIndex,
+  onItemClick,
+}: SuggestionMenuProps<SlashItem>) {
   const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
     menu.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });

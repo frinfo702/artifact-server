@@ -160,7 +160,10 @@ const TOOLS: Record<string, ToolDef> = {
         };
         // Sort key for a block placed right after roots[idx] (idx -1 = top).
         const keyAfter = (idx: number) =>
-          generateKeyBetween(idx >= 0 ? roots[idx].sort_key : null, idx + 1 < roots.length ? roots[idx + 1].sort_key : null);
+          generateKeyBetween(
+            idx >= 0 ? roots[idx].sort_key : null,
+            idx + 1 < roots.length ? roots[idx + 1].sort_key : null,
+          );
         for (const e of edits) {
           if (e.action === "delete" && e.block_id) {
             ops.push({ type: "block.delete", block_id: e.block_id });
@@ -177,7 +180,11 @@ const TOOLS: Record<string, ToolDef> = {
               ops.push({
                 type: "block.replace_content",
                 block_id: e.block_id,
-                content: compactContentToBlockContent({ md: e.md, headers: e.headers, rows: e.rows }),
+                content: compactContentToBlockContent({
+                  md: e.md,
+                  headers: e.headers,
+                  rows: e.rows,
+                }),
               });
             }
           } else if (e.action === "insert_after") {
@@ -195,8 +202,10 @@ const TOOLS: Record<string, ToolDef> = {
             ops.push({ type: "block.insert", block: newBlock });
           } else if (e.action === "move" && e.block_id) {
             const blockId = e.block_id;
-            if (e.after_block_id === blockId) throw new ArtifactError("move: after_block_id must differ from block_id");
-            const moving = roots.find((b) => b.id === blockId) ?? doc.blocks.find((b) => b.id === blockId);
+            if (e.after_block_id === blockId)
+              throw new ArtifactError("move: after_block_id must differ from block_id");
+            const moving =
+              roots.find((b) => b.id === blockId) ?? doc.blocks.find((b) => b.id === blockId);
             if (!moving) throw new ArtifactError(`move: block ${blockId} does not exist`);
             // Keep roots in step so later edits in this batch see the new order.
             roots = roots.filter((b) => b.id !== blockId);
@@ -351,7 +360,8 @@ const TOOLS: Record<string, ToolDef> = {
       },
       required: ["files"],
     },
-    run: async (env, _actor, args) => publishDesign(env, args as Parameters<typeof publishDesign>[1]),
+    run: async (env, _actor, args) =>
+      publishDesign(env, args as Parameters<typeof publishDesign>[1]),
   },
   read_design: {
     description: "Read a kind='design' artifact metadata and file.",
@@ -398,7 +408,8 @@ export function createMcpRouter() {
     if (msg.method === "initialize") {
       const asked = msg.params?.protocolVersion as string | undefined;
       return ok({
-        protocolVersion: asked && SUPPORTED_VERSIONS.includes(asked) ? asked : SUPPORTED_VERSIONS[0],
+        protocolVersion:
+          asked && SUPPORTED_VERSIONS.includes(asked) ? asked : SUPPORTED_VERSIONS[0],
         capabilities: { tools: {} },
         serverInfo: { name: "artifact-server", version: "2.0.0" },
       });

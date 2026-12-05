@@ -76,7 +76,9 @@ export function CommentsSidebar({
                 “{pendingAnchor.quote}”
               </div>
             )}
-            <div className="text-[10px] font-mono text-neutral-400">block: {pendingAnchor.block_id}</div>
+            <div className="text-[10px] font-mono text-neutral-400">
+              block: {pendingAnchor.block_id}
+            </div>
             <textarea
               autoFocus
               rows={2}
@@ -127,7 +129,9 @@ export function CommentsSidebar({
                 />
                 <span className="text-xs font-medium text-neutral-900">{c.author.name}</span>
                 {c.author.kind === "agent" && (
-                  <span className="rounded bg-purple-100 px-1 py-0.2 text-[10px] text-purple-700">AI</span>
+                  <span className="rounded bg-purple-100 px-1 py-0.2 text-[10px] text-purple-700">
+                    AI
+                  </span>
                 )}
               </div>
               {canResolve && (
@@ -140,7 +144,11 @@ export function CommentsSidebar({
                   title={c.status === "open" ? "Resolve" : "Reopen"}
                   className="rounded p-1 text-neutral-400 hover:bg-neutral-100 hover:text-emerald-600 cursor-pointer"
                 >
-                  {c.status === "open" ? <CheckCircle2 className="size-3.5" /> : <RotateCcw className="size-3.5" />}
+                  {c.status === "open" ? (
+                    <CheckCircle2 className="size-3.5" />
+                  ) : (
+                    <RotateCcw className="size-3.5" />
+                  )}
                 </button>
               )}
             </div>
@@ -150,7 +158,9 @@ export function CommentsSidebar({
                 {c.anchor.quote}
               </div>
             )}
-            <p className="m-0 text-xs leading-relaxed text-neutral-800 whitespace-pre-wrap">{c.body}</p>
+            <p className="m-0 text-xs leading-relaxed text-neutral-800 whitespace-pre-wrap">
+              {c.body}
+            </p>
 
             {c.replies.length > 0 && (
               <div className="mt-2.5 space-y-2 border-t border-black/6 pt-2">
@@ -163,7 +173,9 @@ export function CommentsSidebar({
                       />
                       <span className="font-medium text-neutral-800">{r.author.name}</span>
                       {r.author.kind === "agent" && (
-                        <span className="rounded bg-purple-100 px-1 text-[10px] text-purple-700">AI</span>
+                        <span className="rounded bg-purple-100 px-1 text-[10px] text-purple-700">
+                          AI
+                        </span>
                       )}
                     </div>
                     <p className="m-0 mt-0.5 text-neutral-600 whitespace-pre-wrap">{r.body}</p>

@@ -189,14 +189,22 @@ describe("Artifact Server v2 E2E (Workers + DocRoom DO + D1 + R2)", () => {
   });
 
   it("coalesces consecutive renames by one actor into a single rename checkpoint", async () => {
-    const created = await mcp("create_doc", { title: "Draft", markdown: "Body.\n" }, "human:ken|Ken");
+    const created = await mcp(
+      "create_doc",
+      { title: "Draft", markdown: "Body.\n" },
+      "human:ken|Ken",
+    );
     const docId = created.payload.artifact_id as string;
     let rev = 0;
     const title = "Artifacts";
     for (let i = 1; i <= title.length; i++) {
       const r = await mcp(
         "patch_doc",
-        { artifact_id: docId, base_rev: rev, ops: [{ type: "doc.rename", title: title.slice(0, i) }] },
+        {
+          artifact_id: docId,
+          base_rev: rev,
+          ops: [{ type: "doc.rename", title: title.slice(0, i) }],
+        },
         "human:ken|Ken",
       );
       expect(r.isError).toBe(false);
@@ -213,7 +221,11 @@ describe("Artifact Server v2 E2E (Workers + DocRoom DO + D1 + R2)", () => {
   });
 
   it("starts a new rename checkpoint when the batch edits the body or another actor renames", async () => {
-    const created = await mcp("create_doc", { title: "Draft", markdown: "Body.\n" }, "human:ken|Ken");
+    const created = await mcp(
+      "create_doc",
+      { title: "Draft", markdown: "Body.\n" },
+      "human:ken|Ken",
+    );
     const docId = created.payload.artifact_id as string;
     const blockId = (created.payload.blocks as { id: string }[])[0].id;
     const steps: [Record<string, unknown>[], string][] = [
@@ -222,7 +234,11 @@ describe("Artifact Server v2 E2E (Workers + DocRoom DO + D1 + R2)", () => {
       [
         [
           { type: "doc.rename", title: "AB" },
-          { type: "block.text_op", block_id: blockId, delta: [{ insert: [{ type: "text", text: "X" }] }] },
+          {
+            type: "block.text_op",
+            block_id: blockId,
+            delta: [{ insert: [{ type: "text", text: "X" }] }],
+          },
         ],
         "human:ken|Ken",
       ],
@@ -317,7 +333,10 @@ describe("Artifact Server v2 E2E (Workers + DocRoom DO + D1 + R2)", () => {
   });
 
   it("enforces Share capability roles (view -> comment -> edit -> revoke)", async () => {
-    const created = await mcp("create_doc", { title: "Share Test", markdown: "# Share Test\n\nBody\n" });
+    const created = await mcp("create_doc", {
+      title: "Share Test",
+      markdown: "# Share Test\n\nBody\n",
+    });
     const docId = created.payload.artifact_id as string;
     const blockId = created.payload.blocks[0].id as string;
 
@@ -342,7 +361,11 @@ describe("Artifact Server v2 E2E (Workers + DocRoom DO + D1 + R2)", () => {
     const cmtOk = await fetch(`${BASE}/api/share/${token}/comments`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ anchor: { block_id: blockId }, body: "Guest note", author_name: "Alice" }),
+      body: JSON.stringify({
+        anchor: { block_id: blockId },
+        body: "Guest note",
+        author_name: "Alice",
+      }),
     });
     expect(cmtOk.status).toBe(200);
 
@@ -364,7 +387,12 @@ describe("Artifact Server v2 E2E (Workers + DocRoom DO + D1 + R2)", () => {
       files: [
         {
           path: "canvas.json",
-          text: JSON.stringify({ v: 3, title: "Poster", boards: { "Main.dc.html": { x: 0, y: 0, w: 600, h: 400 } }, order: ["Main.dc.html"] }),
+          text: JSON.stringify({
+            v: 3,
+            title: "Poster",
+            boards: { "Main.dc.html": { x: 0, y: 0, w: 600, h: 400 } },
+            order: ["Main.dc.html"],
+          }),
         },
         { path: "Main.dc.html", text: "<!doctype html><html><body>Hello Design</body></html>" },
       ],

@@ -32,7 +32,11 @@ export const Callout = createReactBlockSpec(
               <select
                 aria-label="Alert kind"
                 value={block.props.kind}
-                onChange={(e) => editor.updateBlock(block, { props: { kind: e.target.value as typeof block.props.kind } })}
+                onChange={(e) =>
+                  editor.updateBlock(block, {
+                    props: { kind: e.target.value as typeof block.props.kind },
+                  })
+                }
               >
                 {CALLOUT_KINDS.map((k) => (
                   <option key={k} value={k}>

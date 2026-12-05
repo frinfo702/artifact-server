@@ -107,7 +107,12 @@ export function createApiRouter() {
     if (hit.share_role !== "edit") {
       throw new ForbiddenError("this share link does not allow editing");
     }
-    const body = (await c.req.json()) as { base_rev?: number; ops: Op[]; actor_name?: string; op_id?: string };
+    const body = (await c.req.json()) as {
+      base_rev?: number;
+      ops: Op[];
+      actor_name?: string;
+      op_id?: string;
+    };
     const actor: Actor = {
       id: `guest:${body.actor_name || "editor"}`,
       name: body.actor_name || "Guest Editor",
@@ -268,10 +273,14 @@ export function createApiRouter() {
       role: "owner",
       actor: JSON.stringify(actor),
     });
-    return roomStub(c.env, id).fetch(new Request(`https://doc-room/ws?${qs.toString()}`, c.req.raw));
+    return roomStub(c.env, id).fetch(
+      new Request(`https://doc-room/ws?${qs.toString()}`, c.req.raw),
+    );
   });
 
-  api.get("/docs/:id/checkpoints", (c) => forwardRoomJson(c.env, c.req.param("id"), "/checkpoints"));
+  api.get("/docs/:id/checkpoints", (c) =>
+    forwardRoomJson(c.env, c.req.param("id"), "/checkpoints"),
+  );
 
   api.post("/docs/:id/checkpoints", async (c) => {
     const body = (await c.req.json()) as { message: string };
@@ -305,28 +314,18 @@ export function createApiRouter() {
 
   api.post("/docs/:id/comments/:cid/replies", async (c) => {
     const body = (await c.req.json()) as { body: string };
-    return forwardRoomJson(
-      c.env,
-      c.req.param("id"),
-      `/comments/${c.req.param("cid")}/replies`,
-      {
-        method: "POST",
-        body: JSON.stringify({ body: body.body, actor: c.get("actor") }),
-      },
-    );
+    return forwardRoomJson(c.env, c.req.param("id"), `/comments/${c.req.param("cid")}/replies`, {
+      method: "POST",
+      body: JSON.stringify({ body: body.body, actor: c.get("actor") }),
+    });
   });
 
   api.post("/docs/:id/comments/:cid/resolve", async (c) => {
     const body = await c.req.json().catch(() => ({}));
-    return forwardRoomJson(
-      c.env,
-      c.req.param("id"),
-      `/comments/${c.req.param("cid")}/resolve`,
-      {
-        method: "POST",
-        body: JSON.stringify(body),
-      },
-    );
+    return forwardRoomJson(c.env, c.req.param("id"), `/comments/${c.req.param("cid")}/resolve`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
   });
 
   api.post("/docs/:id/share", async (c) => {
