@@ -8,6 +8,7 @@ import {
   defaultStyleSpecs,
 } from "@blocknote/core";
 import {
+  FormattingToolbarExtension,
   filterSuggestionItems,
   SideMenuExtension,
   SuggestionMenu,
@@ -566,7 +567,10 @@ export function BlockEditor({
               icon={<MessageSquarePlus className="size-3.5" strokeWidth={1.6} />}
               onClick={() => {
                 const anchor = extractCurrentAnchor();
-                if (anchor) onRequestComment(anchor);
+                if (!anchor) return;
+                // The comment box takes focus; the toolbar would otherwise hover over it.
+                editor.getExtension(FormattingToolbarExtension)?.store.setState(false);
+                onRequestComment(anchor);
               }}
             />
             <span className="artifact-toolbar-sep" aria-hidden="true" />
@@ -585,7 +589,7 @@ export function BlockEditor({
         <CreateLinkButton key="createLinkButton" />
       </FormattingToolbar>
     );
-  }, [canComment, extractCurrentAnchor, onRequestComment]);
+  }, [canComment, editor, extractCurrentAnchor, onRequestComment]);
 
   const getMentionItems = useCallback(
     async (query: string) => {

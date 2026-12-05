@@ -9,15 +9,20 @@ import {
   inlinePlainText,
   orderedBlocks,
 } from "@artifact/core";
-import { ArrowLeft, History, MessageSquare, Users } from "lucide-react";
+import { ArrowLeft, History, MessageSquare } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type BacklinkItem, type DesignReadResult, type DocReadResult, api } from "./api";
 import { BlockEditor } from "./components/BlockEditor";
-import { CommentsSidebar } from "./components/CommentsSidebar";
+import { CommentLayer, MARGIN_GAP, MARGIN_WIDTH, useWideEnough } from "./components/Comments";
+import { CommentsPane } from "./components/CommentsPane";
 import { HistoryDrawer } from "./components/HistoryDrawer";
 import { ShareModal } from "./components/ShareModal";
 import { navigate, onLinkClick } from "./router";
 import { DocSyncClient, type PeerPresence } from "./sync-client";
+
+// Comments get a margin only when the whole row fits: px-14 padding on both sides, the w-48
+// outline, gap-10, the 720px column, then the comment margin. Narrower pages show them inline.
+const MARGIN_LAYOUT_MIN = 56 * 2 + 192 + 40 + 720 + MARGIN_GAP + MARGIN_WIDTH;
 
 interface DocPageProps {
   id?: string;
@@ -55,6 +60,12 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
 
   const [drawer, setDrawer] = useState<"comments" | "history" | null>(null);
   const [pendingAnchor, setPendingAnchor] = useState<CommentAnchor | null>(null);
+  const [activeComment, setActiveComment] = useState<string | null>(null);
+  // Elements, not refs: the comment layer measures them and must re-run once they mount.
+  const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+  const [pageEl, setPageEl] = useState<HTMLDivElement | null>(null);
+  const [columnEl, setColumnEl] = useState<HTMLElement | null>(null);
+  const wide = useWideEnough(scrollEl, MARGIN_LAYOUT_MIN);
   const [highlightedBlockId, setHighlightedBlockId] = useState<string | null>(null);
 
   const syncRef = useRef<DocSyncClient | null>(null);
@@ -232,6 +243,11 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
   }
 
   const openCommentCount = comments.filter((c) => c.status === "open").length;
+  const blockOrder = new Map(blocks.map((b, i) => [b.id, i]));
+  const docPos = (c: CommentThread) => blockOrder.get(c.anchor.block_id) ?? blocks.length;
+  const commentsInDocOrder = [...comments].sort(
+    (a, b) => docPos(a) - docPos(b) || (a.anchor.start_offset ?? 0) - (b.anchor.start_offset ?? 0),
+  );
 
   return (
     <div className="flex h-screen flex-col bg-[var(--bg)]">
@@ -267,23 +283,6 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Active peers */}
-          {peers.length > 0 && (
-            <div className="hidden sm:flex items-center gap-1 mr-1">
-              <Users className="size-3.5 text-neutral-400 mr-0.5" />
-              {peers.map((p) => (
-                <span
-                  key={p.clientId}
-                  title={p.actor.name}
-                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-white"
-                  style={{ background: p.actor.color ?? "#2563eb" }}
-                >
-                  {p.actor.name}
-                </span>
-              ))}
-            </div>
-          )}
-
           {isShare && (role === "comment" || role === "edit") && (
             <input
               type="text"
@@ -301,15 +300,18 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
           {kind === "doc" && (
             <button
               type="button"
+              aria-label="Comments"
+              title="Comments"
+              aria-expanded={drawer === "comments"}
               onClick={() => setDrawer((d) => (d === "comments" ? null : "comments"))}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+              className={`comment-press inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium cursor-pointer ${
                 drawer === "comments"
                   ? "border-neutral-900 bg-neutral-900 text-white"
                   : "border-black/10 bg-white text-neutral-800 hover:bg-neutral-50"
               }`}
             >
               <MessageSquare className="size-3.5" />
-              {openCommentCount > 0 && <span>{openCommentCount}</span>}
+              {openCommentCount > 0 && <span className="tabular-nums">{openCommentCount}</span>}
             </button>
           )}
 
@@ -344,9 +346,13 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
 
       {/* Main body + optional right drawer */}
       <div className="flex flex-1 overflow-hidden">
-        <div className="flex-1 overflow-y-auto">
+        <div ref={setScrollEl} className="flex-1 overflow-y-auto">
           {kind === "doc" ? (
-            <div className="mx-auto flex max-w-6xl gap-10 px-12 sm:px-14 py-12">
+            <div
+              ref={setPageEl}
+              className="relative mx-auto flex max-w-6xl gap-10 px-12 sm:px-14 py-12"
+              style={wide ? { maxWidth: MARGIN_LAYOUT_MIN } : undefined}
+            >
               {/* Left Outline & Backlinks */}
               <aside className="no-print hidden lg:block w-48 shrink-0 sticky top-12 self-start space-y-6">
                 {headings.length > 0 && (
@@ -386,7 +392,7 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
               </aside>
 
               {/* Center Document Column */}
-              <main className="mx-auto w-full max-w-[720px]">
+              <main ref={setColumnEl} className="mx-auto w-full max-w-[720px]">
                 {canEdit ? (
                   <input
                     type="text"
@@ -420,11 +426,56 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
                   }}
                   onCursorBlockChange={(bid) => syncRef.current?.sendPresence(bid)}
                   onRequestComment={(anchor) => {
+                    setActiveComment(null);
                     setPendingAnchor(anchor);
-                    setDrawer("comments");
                   }}
                 />
               </main>
+
+              {wide && <div className="shrink-0" style={{ width: MARGIN_WIDTH }} />}
+
+              <CommentLayer
+                mode={wide ? "margin" : "inline"}
+                container={pageEl}
+                column={columnEl}
+                comments={comments}
+                pending={canComment ? pendingAnchor : null}
+                active={activeComment}
+                onActiveChange={setActiveComment}
+                author={isShare ? { id: "guest", name: guestName, kind: "human" } : me}
+                canComment={canComment}
+                canResolve={canResolve}
+                onCancelPending={() => setPendingAnchor(null)}
+                onCreate={async (anchor, body) => {
+                  const created = shareToken
+                    ? await api.addShareComment(shareToken, anchor, body, guestName)
+                    : await api.addComment(artifactId, anchor, body);
+                  setPendingAnchor(null);
+                  setActiveComment(created.id);
+                  setComments((prev) =>
+                    prev.some((c) => c.id === created.id) ? prev : [...prev, created],
+                  );
+                }}
+                onReply={async (cid, body) => {
+                  const rep = shareToken
+                    ? await api.replyShareComment(shareToken, cid, body, guestName)
+                    : await api.replyComment(artifactId, cid, body);
+                  setComments((prev) =>
+                    prev.map((c) =>
+                      c.id === cid && !c.replies.some((r) => r.id === rep.id)
+                        ? { ...c, replies: [...c.replies, rep] }
+                        : c,
+                    ),
+                  );
+                }}
+                onResolve={async (cid) => {
+                  await api.resolveComment(artifactId, cid, "resolved");
+                  setActiveComment((a) => (a === cid ? null : a));
+                  setComments((prev) =>
+                    prev.map((c) => (c.id === cid ? { ...c, status: "resolved" } : c)),
+                  );
+                }}
+              />
             </div>
           ) : (
             <DesignViewer design={designData!} />
@@ -432,38 +483,25 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
         </div>
 
         {drawer === "comments" && kind === "doc" && (
-          <CommentsSidebar
-            comments={comments}
-            pendingAnchor={pendingAnchor}
-            canComment={canComment}
+          <CommentsPane
+            comments={commentsInDocOrder}
+            active={activeComment}
             canResolve={canResolve}
-            onCancelPending={() => setPendingAnchor(null)}
-            onCreateComment={async (anchor, body) => {
-              const created = shareToken
-                ? await api.addShareComment(shareToken, anchor, body, guestName)
-                : await api.addComment(artifactId, anchor, body);
+            onJump={(c) => {
               setPendingAnchor(null);
-              setComments((prev) =>
-                prev.some((c) => c.id === created.id) ? prev : [...prev, created],
-              );
+              if (c.status === "open") {
+                setActiveComment(c.id);
+              } else {
+                // Resolved threads have no card in the doc; show where they were, as the outline does.
+                setActiveComment(null);
+                focusBlock(c.anchor.block_id);
+              }
             }}
-            onReply={async (cid, body) => {
-              const rep = shareToken
-                ? await api.replyShareComment(shareToken, cid, body, guestName)
-                : await api.replyComment(artifactId, cid, body);
-              setComments((prev) =>
-                prev.map((c) =>
-                  c.id === cid && !c.replies.some((r) => r.id === rep.id)
-                    ? { ...c, replies: [...c.replies, rep] }
-                    : c,
-                ),
-              );
-            }}
-            onResolve={async (cid, status) => {
+            onSetStatus={async (cid, status) => {
               await api.resolveComment(artifactId, cid, status);
+              if (status === "resolved") setActiveComment((a) => (a === cid ? null : a));
               setComments((prev) => prev.map((c) => (c.id === cid ? { ...c, status } : c)));
             }}
-            onFocusBlock={focusBlock}
             onClose={() => setDrawer(null)}
           />
         )}

@@ -567,7 +567,8 @@ body {
   header.topbar,
   .bn-side-menu,
   .bn-formatting-toolbar,
-  .comments-drawer,
+  .comment-layer,
+  .comments-pane,
   .history-drawer {
     display: none !important;
   }
@@ -1013,4 +1014,52 @@ body {
 .bn-visual-media-wrapper[data-broken]::after {
   content: attr(data-broken); font: 12px / 1.45 var(--mono); color: var(--ink-muted); overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; /* a pasted data: URI can be huge */
+}
+
+/* Comments beside the text (components/Comments.tsx). Highlights are CSS Custom Highlights, so
+   ProseMirror's DOM is never touched. */
+::highlight(comment) { background-color: rgba(250, 204, 21, 0.22); }
+::highlight(comment-hot) { background-color: rgba(250, 204, 21, 0.5); }
+@media print { ::highlight(comment), ::highlight(comment-hot) { background-color: transparent; } }
+
+.comment-card {
+  border-radius: 14px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  transition: box-shadow 200ms ease-out, border-color 150ms ease-out;
+}
+.comment-card[data-hot] { border-color: rgba(0, 0, 0, 0.16); }
+.comment-card[data-active] {
+  border-color: rgba(0, 0, 0, 0.1);
+  box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.06);
+}
+/* Margin cards glide when the stack re-packs; not on first paint. */
+.comment-slot[data-ready] { transition: transform 250ms var(--ease-out); }
+@keyframes comment-enter-side { from { opacity: 0; transform: translateX(8px); } }
+@keyframes comment-enter-pop { from { opacity: 0; transform: scale(0.96); } }
+.comment-enter-side { animation: comment-enter-side 200ms var(--ease-out); }
+.comment-enter-pop { animation: comment-enter-pop 160ms var(--ease-out); }
+.comment-press { transition: transform 120ms var(--ease-out), background-color 150ms ease-out, color 150ms ease-out; }
+.comment-press:active:not(:disabled) { transform: scale(0.94); }
+@media (prefers-reduced-motion: reduce) {
+  .comment-slot[data-ready] { transition: none; }
+  .comment-enter-side, .comment-enter-pop { animation-name: none; }
+}
+
+/* All-comments pane (components/CommentsPane.tsx). The column appears with the layout; only its
+   content eases in, so the doc's reflow isn't chased by a sliding panel. */
+@keyframes comments-pane-in { from { opacity: 0; transform: translateX(8px); } }
+.comments-pane-body { animation: comments-pane-in 200ms var(--ease-out); }
+.comments-pane-row { transition: background-color 150ms ease; }
+/* Resolve / reopen waits for hover only where hover exists; on touch it is always shown. */
+@media (hover: hover) and (pointer: fine) {
+  .comments-pane-action { opacity: 0; transition: opacity 150ms ease, transform 120ms var(--ease-out), background-color 150ms ease-out, color 150ms ease-out; }
+  .comments-pane-row:hover .comments-pane-action,
+  .comments-pane-row:focus-within .comments-pane-action,
+  .comments-pane-row[aria-current] .comments-pane-action { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes comments-pane-fade { from { opacity: 0; } }
+  .comments-pane-body { animation-name: comments-pane-fade; }
 }
