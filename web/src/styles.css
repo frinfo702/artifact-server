@@ -383,8 +383,14 @@ body {
 }
 .artifact-floating-toolbar-wrap .bn-toolbar,
 .bn-shadcn .bn-link-toolbar {
-  background: rgba(253, 253, 252, 0.96) !important;
-  backdrop-filter: blur(8px);
+  /* Opaque on purpose. BlockNote renders its select/popover menus inside the
+     toolbar without a portal. Never put filter, backdrop-filter, transform,
+     perspective, will-change or contain on this toolbar: any of them makes it
+     the containing block of those position: fixed menus, and its overflow then
+     clips them to its own 30px height. The same goes for an ancestor that also
+     clips (overflow other than visible); BlockNote's positioner transform is
+     fine only because it does not. */
+  background: #fdfdfc !important;
   color: var(--ink) !important;
   border: 1px solid rgba(0, 0, 0, 0.08) !important;
   border-radius: 8px !important;
