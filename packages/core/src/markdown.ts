@@ -381,9 +381,16 @@ function phrasing(
       case "break":
         pushText(out, "\n", eff());
         break;
-      case "inlineMath":
-        out.push({ type: "math", latex: n.value });
+      case "inlineMath": {
+        // Pandoc's rule for single dollars: no space just inside, no digit right after, so
+        // "costs $5 and $10" (pasted prose) stays text.
+        const end = n.position?.end.offset;
+        const raw = n.position ? ctx.src.slice(n.position.start.offset, end) : "";
+        if (/^\$[^$]/.test(raw) && (/^\$\s|\s\$$/.test(raw) || /\d/.test(ctx.src[end!] ?? "")))
+          pushText(out, raw, eff());
+        else out.push({ type: "math", latex: n.value });
         break;
+      }
       case "footnoteReference":
         out.push({ type: "footnoteRef", label: n.label ?? n.identifier });
         break;
@@ -628,7 +635,8 @@ function block(
       const props: Record<string, unknown> = {};
       const lang = codeLanguage(node.lang ?? "");
       if (lang) props.language = lang;
-      for (const m of (node.meta ?? "").matchAll(/\b(align|view)=([\w-]+)/g)) props[m[1]] = m[2];
+      const view = /\bview=([\w-]+)/.exec(node.meta ?? "")?.[1];
+      if (view) props.view = view;
       add(ctx, cur, "codeBlock", props, node.value ? [{ type: "text", text: node.value }] : []);
       return;
     }
@@ -710,14 +718,18 @@ function collectDefs(node: Nodes, defs: Ctx["defs"]) {
   if ("children" in node) for (const c of (node as Parent).children) collectDefs(c as Nodes, defs);
 }
 
-export function markdownToBlocks(md: string): { title?: string; blocks: Block[] } {
+/** `title: false` keeps a leading H1 as a heading block (pasting a fragment, not importing a doc). */
+export function markdownToBlocks(
+  md: string,
+  opts: { title?: boolean } = {},
+): { title?: string; blocks: Block[] } {
   const src = md.replace(/\r\n?/g, "\n");
   const tree = parse(src);
   const ctx: Ctx = { src, defs: new Map(), drafts: [] };
   collectDefs(tree, ctx.defs);
   let title: string | undefined;
   let nodes = tree.children;
-  if (nodes[0]?.type === "heading" && nodes[0].depth === 1) {
+  if (opts.title !== false && nodes[0]?.type === "heading" && nodes[0].depth === 1) {
     title = plainText(nodes[0]).trim();
     nodes = nodes.slice(1);
   }
@@ -810,10 +822,7 @@ function renderBlock(n: BlockTreeNode, marker: string): string[] {
         ? n.content.map((c) => (c.type === "text" ? c.text : "")).join("")
         : "";
       const lang = String(n.props.language ?? "");
-      const meta = (["align", "view"] as const)
-        .filter((k) => n.props[k] !== undefined)
-        .map((k) => ` ${k}=${String(n.props[k])}`)
-        .join("");
+      const meta = n.props.view !== undefined ? ` view=${String(n.props.view)}` : "";
       const body = code ? code.split("\n") : [];
       if (lang === "math" && !meta && !/^\s*\$\$/m.test(code)) own = ["$$", ...body, "$$"];
       else {

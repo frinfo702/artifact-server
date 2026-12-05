@@ -205,7 +205,6 @@ export function codeLanguage(value: unknown): string {
 
 // Per-block presentation choices. The first value is the default.
 export const BLOCK_VIEWS = {
-  mathAlign: ["center", "left"],
   mermaidView: ["sheet", "split"],
   toggleStyle: ["chevron", "peek"],
   imageView: ["bare", "lightbox", "captioned"],
@@ -216,8 +215,8 @@ const oneOf = <T extends readonly string[]>(values: T, v: unknown): T[number] =>
 
 /**
  * Props as stored. Callouts always carry a valid kind, code blocks a bare language id, and the
- * per-block view props (math align, Mermaid view, toggle style, image view) one of their values
- * when present. Other props pass through.
+ * per-block view props (Mermaid view, toggle style, image view) one of their values when present.
+ * Math blocks are always centered, so a legacy `align` prop is dropped. Other props pass through.
  */
 export function normalizeBlockProps(
   type: BlockType,
@@ -227,7 +226,7 @@ export function normalizeBlockProps(
   if (type === "codeBlock") {
     const out = { ...props };
     if (out.language !== undefined) out.language = codeLanguage(out.language);
-    if (out.align !== undefined) out.align = oneOf(BLOCK_VIEWS.mathAlign, out.align);
+    delete out.align;
     if (out.view !== undefined) out.view = oneOf(BLOCK_VIEWS.mermaidView, out.view);
     return out;
   }

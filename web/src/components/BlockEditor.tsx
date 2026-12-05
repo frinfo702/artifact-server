@@ -58,6 +58,7 @@ import { CodeBlock } from "./CodeBlock";
 import { Footnote, FootnoteRef, collectFootnotes, setFootnoteNotes } from "./Footnotes";
 import { ImageBlock } from "./ImageBlock";
 import { InlineMath } from "./InlineMath";
+import { MarkdownInputRules, markdownPasteHandler } from "./MarkdownInput";
 import { NumberedListBlock } from "./NumberedList";
 import { Kbd, Sub, Sup } from "./marks";
 import { GroupedSlashMenu, slashItems } from "./SlashMenu";
@@ -198,7 +199,7 @@ function columnAlign(id: string, cells: any[] | undefined): Pick<TableContent, "
 
 // Props our block wrappers add, dropped when at their default so ordinary blocks don't carry them.
 const ADDED_DEFAULTS: Record<string, Record<string, unknown>> = {
-  codeBlock: { align: "center", view: "sheet" },
+  codeBlock: { view: "sheet" },
   toggleListItem: { style: "chevron" },
   image: { href: "", darkUrl: "", view: "bare" },
 };
@@ -412,6 +413,8 @@ export function BlockEditor({
       schema,
       initialContent: initialBn,
       uploadFile: api.uploadBlob,
+      pasteHandler: markdownPasteHandler(coreBlocksToBn),
+      extensions: [MarkdownInputRules],
     },
     [docKey],
   );

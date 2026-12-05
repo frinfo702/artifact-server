@@ -9,6 +9,7 @@ import {
   inlineMarkdownToNodes,
   inlineNodesToMarkdown,
   markdownToBlocks,
+  normalizeBlockProps,
 } from "../src/index.js";
 
 type Shape = { type: string; props: Record<string, unknown>; content: unknown; children?: Shape[] };
@@ -107,9 +108,19 @@ describe("block constructs", () => {
     );
     expect(blocks.map((b) => b.props)).toEqual([
       { language: "math" },
-      { language: "math", align: "left" },
+      { language: "math" },
       { language: "mermaid", view: "split" },
     ]);
+  });
+
+  it("drops the retired math align prop on load and export", () => {
+    const stored = { language: "math", align: "left" };
+    expect(normalizeBlockProps("codeBlock", stored)).toEqual({ language: "math" });
+    const block = {
+      ...markdownToBlocks("$$\ny\n$$").blocks[0],
+      props: stored,
+    };
+    expect(blocksToMarkdown("t", [block])).toContain("$$\ny\n$$");
   });
 
   it("reads <details> written on one line or across blocks", () => {
@@ -214,6 +225,44 @@ describe("block constructs", () => {
         { type: "paragraph", props: {}, content: [{ type: "text", text }] },
       ]);
     }
+  });
+});
+
+describe("pasting markdown into the editor", () => {
+  const content = (md: string) => markdownToBlocks(md).blocks[0].content;
+
+  it("reads prices as text and real math as math", () => {
+    expect(content("costs $5 and $10 total")).toEqual([
+      { type: "text", text: "costs $5 and $10 total" },
+    ]);
+    expect(content("$5 or $6")).toEqual([{ type: "text", text: "$5 or $6" }]);
+    expect(content("so $E = mc^2$ and $x$")).toEqual([
+      { type: "text", text: "so " },
+      { type: "math", latex: "E = mc^2" },
+      { type: "text", text: " and " },
+      { type: "math", latex: "x" },
+    ]);
+  });
+
+  it("keeps price ranges as text, as the typing rule sees them", () => {
+    // The editor's inline-math rule passes `$…$` plus the character typed after it.
+    expect(content("range $5-$10 and ratio $20/$30")).toEqual([
+      { type: "text", text: "range $5-$10 and ratio $20/$30" },
+    ]);
+    expect(inlineMarkdownToNodes("$5-$1")).toEqual([{ type: "text", text: "$5-$1" }]);
+    expect(inlineMarkdownToNodes("$20/$3")).toEqual([{ type: "text", text: "$20/$3" }]);
+    expect(inlineMarkdownToNodes("$x^2$.")).toEqual([
+      { type: "math", latex: "x^2" },
+      { type: "text", text: "." },
+    ]);
+  });
+
+  it("keeps a leading H1 as a heading with title: false", () => {
+    const md = "# Heading\n\n> [!TIP]\n> Advice.";
+    expect(shape(markdownToBlocks(md, { title: false }).blocks)).toEqual([
+      { type: "heading", props: { level: 1 }, content: [{ type: "text", text: "Heading" }] },
+      { type: "callout", props: { kind: "tip" }, content: [{ type: "text", text: "Advice." }] },
+    ]);
   });
 });
 

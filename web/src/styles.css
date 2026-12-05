@@ -383,8 +383,14 @@ body {
 }
 .artifact-floating-toolbar-wrap .bn-toolbar,
 .bn-shadcn .bn-link-toolbar {
-  background: rgba(253, 253, 252, 0.96) !important;
-  backdrop-filter: blur(8px);
+  /* Opaque on purpose. BlockNote renders its select/popover menus inside the
+     toolbar without a portal. Never put filter, backdrop-filter, transform,
+     perspective, will-change or contain on this toolbar: any of them makes it
+     the containing block of those position: fixed menus, and its overflow then
+     clips them to its own 30px height. The same goes for an ancestor that also
+     clips (overflow other than visible); BlockNote's positioner transform is
+     fine only because it does not. */
+  background: #fdfdfc !important;
   color: var(--ink) !important;
   border: 1px solid rgba(0, 0, 0, 0.08) !important;
   border-radius: 8px !important;
@@ -561,8 +567,6 @@ body {
 .bn-editor[contenteditable="true"] .artifact-preview-out { cursor: text; }
 .artifact-preview-out .katex-display { margin: 0; }
 .artifact-preview-out .katex-display > .katex { text-align: center; }
-.artifact-preview[data-align="left"] .artifact-preview-out .katex-display > .katex { text-align: left; }
-.artifact-preview[data-align="left"] .artifact-preview-out[data-empty] { text-align: left; }
 .artifact-preview-out[data-empty] { text-align: center; }
 .artifact-preview-out:has(> svg) { display: flex; justify-content: center; }
 .artifact-preview-out > svg { max-width: 100%; height: auto; }
@@ -643,8 +647,13 @@ body {
 .artifact-code-seg > .artifact-code-tool { min-width: 26px; height: 24px; padding: 0 7px; font: 500 12px / 1 var(--sans); }
 .artifact-code-seg > .artifact-code-tool[aria-pressed="true"] { background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
 
-/* Read mode: no strikethrough on done tasks, no placeholder text in empty blocks. */
+/* Done tasks fade instead of being struck through. Toggling re-creates .bn-block-content, so the color
+   lives on the surviving .bn-block where it can transition; nested blocks keep full ink. */
+.bn-block:has(> .bn-block-content[data-content-type="checkListItem"]) { transition: color 150ms ease; }
+.bn-block:has(> .bn-block-content[data-content-type="checkListItem"][data-checked="true"]) { color: var(--ink-muted); }
+.bn-block:has(> .bn-block-content[data-content-type="checkListItem"]) > .bn-block-group { color: var(--ink); }
 .bn-block-content[data-content-type="checkListItem"][data-checked="true"] .bn-inline-content { text-decoration: none; }
+/* Read mode: no placeholder text in empty blocks. */
 .bn-editor[contenteditable="false"] .bn-inline-content::before { content: none !important; }
 
 /* Inline marks: <kbd> as a raised key, sub/sup that don't push lines apart. */
@@ -901,25 +910,27 @@ body {
 
 /* Slash menu (Grouped) */
 .sg-menu {
-  width: 300px;
+  width: 260px;
   max-height: 340px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-padding-block: 4px;
   padding: 4px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: #fff;
   font-family: var(--sans);
   color: var(--ink);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(0, 0, 0, 0.1), 0 2px 6px rgba(0, 0, 0, 0.05);
 }
-.sg-group { padding: 9px 8px 4px; font-size: 11px; font-weight: 500; color: var(--ink-muted); }
-.sg-option { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; border-radius: 6px; font-size: 14px; cursor: pointer; user-select: none; }
+.sg-group { padding: 6px 6px 2px; font-size: 11px; font-weight: 500; color: var(--ink-muted); }
+.sg-option { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 6px; border-radius: 5px; font-size: 13px; cursor: pointer; user-select: none; }
+@media (pointer: coarse) { .sg-option { height: 32px; } }
 .sg-option[aria-selected="true"] { background: rgba(0, 0, 0, 0.05); }
 @media (hover: hover) and (pointer: fine) { .sg-option:hover { background: rgba(0, 0, 0, 0.035); } }
-.sg-icon { display: grid; place-items: center; flex-shrink: 0; width: 22px; height: 22px; border-radius: 5px; background: rgba(0, 0, 0, 0.04); color: rgba(17, 17, 17, 0.7); }
+.sg-icon { display: grid; place-items: center; flex-shrink: 0; width: 18px; height: 18px; border-radius: 4px; background: rgba(0, 0, 0, 0.04); color: rgba(17, 17, 17, 0.7); }
 .sg-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sg-md { flex-shrink: 0; white-space: nowrap; font: 11.5px var(--mono); color: var(--ink-muted); }
-.sg-empty { display: flex; justify-content: space-between; gap: 16px; padding: 12px 14px; font-size: 13px; color: var(--ink-muted); }
+.sg-md { flex-shrink: 0; white-space: nowrap; font: 11px var(--mono); color: var(--ink-muted); }
+.sg-empty { display: flex; justify-content: space-between; gap: 16px; padding: 8px 10px; font-size: 13px; color: var(--ink-muted); }
 .sg-empty span { color: rgba(0, 0, 0, 0.3); white-space: nowrap; }
 /* Toggle chevron: muted until hovered or open, turns on open. */
 .bn-toggle-button { color: var(--ink-muted); border-radius: 5px; transition: transform 150ms var(--ease-out), color 150ms ease-out, background-color 150ms ease-out; }

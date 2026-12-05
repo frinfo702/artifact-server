@@ -34,10 +34,6 @@ const CODE_ICON = svg(
   1.75,
   '<path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/>',
 );
-const ALIGN_ICONS = {
-  left: svg("", 1.75, '<path d="M15 12H3"/><path d="M17 18H3"/><path d="M21 6H3"/>'),
-  center: svg("", 1.75, '<path d="M17 12H7"/><path d="M19 18H5"/><path d="M21 6H3"/>'),
-};
 
 function copyButton(text: () => string) {
   const button = document.createElement("button");
@@ -124,12 +120,11 @@ export function CodeBlock() {
       return highlighter;
     },
   });
-  // Doc-level look, saved on the block: equation alignment and diagram layout.
+  // Doc-level look, saved on the block: diagram layout.
   const propSchema = spec.config.propSchema as Record<
     string,
     { default: string; values?: readonly string[] }
   >;
-  propSchema.align = { default: "center", values: ["center", "left"] };
   propSchema.view = { default: "sheet", values: ["sheet", "split"] };
 
   const render = spec.implementation.render;
@@ -144,7 +139,7 @@ export function CodeBlock() {
     const ours: Node[] = [button];
 
     if (lang === "math" || lang === "mermaid") {
-      const props = block.props as unknown as { align: string; view: string };
+      const props = block.props as unknown as { view: string };
       const editable = editor.isEditable;
       const tools = document.createElement("div");
       tools.className = "artifact-code-tools";
@@ -152,7 +147,6 @@ export function CodeBlock() {
       const preview = document.createElement("div");
       preview.className = "artifact-preview";
       preview.contentEditable = "false";
-      if (lang === "math") preview.dataset.align = props.align;
       if (lang === "mermaid" && props.view === "split" && editable) preview.dataset.split = "";
       const output = document.createElement("div");
       output.className = "artifact-preview-out";
@@ -184,19 +178,7 @@ export function CodeBlock() {
         // The language picker moves in with the other tools.
         const pick = select?.parentElement;
         if (pick) tools.append(pick);
-        if (lang === "math") {
-          tools.append(
-            segmented(
-              "Equation alignment",
-              [
-                { value: "left", label: "Align left", html: ALIGN_ICONS.left },
-                { value: "center", label: "Align center", html: ALIGN_ICONS.center },
-              ],
-              props.align,
-              (align) => editor.updateBlock(block.id, { props: { align } as never }),
-            ),
-          );
-        } else {
+        if (lang === "mermaid") {
           tools.append(
             segmented(
               "Diagram layout",
