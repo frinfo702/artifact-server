@@ -1047,10 +1047,15 @@ body {
   .comment-enter-side, .comment-enter-pop { animation-name: none; }
 }
 
-/* All-comments pane (components/CommentsPane.tsx). The column appears with the layout; only its
+/* Side panes (CommentsPane, HistoryDrawer). The column appears with the layout; only its
    content eases in, so the doc's reflow isn't chased by a sliding panel. */
-@keyframes comments-pane-in { from { opacity: 0; transform: translateX(8px); } }
-.comments-pane-body { animation: comments-pane-in 200ms var(--ease-out); }
+@keyframes pane-in { from { opacity: 0; transform: translateX(8px); } }
+@keyframes pane-fade { from { opacity: 0; } }
+.pane-body { animation: pane-in 200ms var(--ease-out); }
+@media (prefers-reduced-motion: reduce) {
+  .pane-body { animation-name: pane-fade; }
+}
+
 .comments-pane-row { transition: background-color 150ms ease; }
 /* Resolve / reopen waits for hover only where hover exists; on touch it is always shown. */
 @media (hover: hover) and (pointer: fine) {
@@ -1059,7 +1064,11 @@ body {
   .comments-pane-row:focus-within .comments-pane-action,
   .comments-pane-row[aria-current] .comments-pane-action { opacity: 1; }
 }
+
+/* Version history (components/HistoryDrawer.tsx). */
+.history-row { transition: background-color 150ms ease; }
+@keyframes history-foot-in { from { opacity: 0; transform: translateY(3px); } }
+.history-foot { animation: history-foot-in 160ms var(--ease-out); }
 @media (prefers-reduced-motion: reduce) {
-  @keyframes comments-pane-fade { from { opacity: 0; } }
-  .comments-pane-body { animation-name: comments-pane-fade; }
+  .history-foot { animation-name: pane-fade; }
 }

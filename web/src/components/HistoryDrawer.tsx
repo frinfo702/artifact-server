@@ -1,6 +1,9 @@
+// Version history, docked beside the doc like CommentsPane: rows grouped by day, an All / Named
+// filter, and one footer that either names the current version or restores the one being viewed.
 import type { CheckpointMeta } from "@artifact/core";
-import { Bookmark, History, RotateCcw, X } from "lucide-react";
-import { useState } from "react";
+import { Bookmark, RotateCcw, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Avatar } from "./Comments";
 
 interface HistoryDrawerProps {
   checkpoints: CheckpointMeta[];
@@ -9,7 +12,12 @@ interface HistoryDrawerProps {
   onSavePinned: (message: string) => Promise<void>;
   onRestore: (checkpointId: string) => Promise<void>;
   onClose: () => void;
+  /** Focus the selected row once it renders: the page remounted after a row was picked. */
+  focusSelected?: boolean;
 }
+
+// Picking a version remounts the page and this pane with it; keep the filter across that.
+let lastFilter: "all" | "named" = "all";
 
 const TRIGGER_LABELS: Record<string, string> = {
   create: "Created",
@@ -22,152 +30,266 @@ const TRIGGER_LABELS: Record<string, string> = {
   manual: "Pinned",
 };
 
-export function HistoryDrawer({
-  checkpoints,
-  activeCheckpointId,
-  onSelectCheckpoint,
-  onSavePinned,
-  onRestore,
-  onClose,
-}: HistoryDrawerProps) {
+const label = (cp: CheckpointMeta) =>
+  cp.message || TRIGGER_LABELS[cp.trigger_reason] || cp.trigger_reason;
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+const clock = (iso: string) =>
+  new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+
+function dayLabel(iso: string) {
+  const d = new Date(iso).toDateString();
+  const now = new Date();
+  if (d === now.toDateString()) return "Today";
+  if (d === new Date(now.getTime() - 86_400_000).toDateString()) return "Yesterday";
+  return new Date(iso).toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+export function HistoryDrawer(p: HistoryDrawerProps) {
+  const [filter, setFilterState] = useState(lastFilter);
+  const setFilter = (f: "all" | "named") => {
+    lastFilter = f;
+    setFilterState(f);
+  };
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const named = p.checkpoints.filter((c) => c.pinned);
+  const shown = filter === "all" ? p.checkpoints : named;
+  const viewing = Boolean(p.activeCheckpointId);
+  // Undefined while the list loads, or if the version isn't in it.
+  const active = p.checkpoints.find((c) => c.id === p.activeCheckpointId);
+
+  // Newest first, so the next one is the older neighbour; changes = rev delta to it. Without a
+  // neighbour (the first save, or older ones compacted away) there is nothing to count against.
+  const changesIn = (cp: CheckpointMeta) => {
+    const older = p.checkpoints[p.checkpoints.indexOf(cp) + 1];
+    return older ? cp.rev - older.rev : 0;
+  };
+
+  const list = useRef<HTMLDivElement>(null);
+  const focused = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-check whenever the rows change
+  useEffect(() => {
+    if (!p.focusSelected || focused.current) return;
+    const row = list.current?.querySelector<HTMLButtonElement>("[data-row][aria-current]");
+    if (!row) return;
+    focused.current = true;
+    row.focus();
+  }, [p.focusSelected, shown]);
+
+  const days: { day: string; items: CheckpointMeta[] }[] = [];
+  for (const cp of shown) {
+    const day = dayLabel(cp.created_at);
+    if (days.at(-1)?.day !== day) days.push({ day, items: [] });
+    days.at(-1)?.items.push(cp);
+  }
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await fn();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // ↑/↓ walk the rows and preview as they go. Keyboard, so no motion.
+  const onListKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const rows = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("[data-row]")];
+    const i = rows.indexOf(document.activeElement as HTMLButtonElement);
+    const next = rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))];
+    if (!next) return;
+    e.preventDefault();
+    next.focus();
+    next.click();
+  };
+
+  const rowClass = (on: boolean) =>
+    `history-row flex w-full cursor-pointer gap-2.5 px-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-black/10 ${
+      on ? "bg-amber-50/70" : "hover:bg-neutral-50"
+    }`;
 
   return (
-    <aside className="history-drawer no-print flex h-full w-80 shrink-0 flex-col border-l border-black/8 bg-white/95 backdrop-blur">
-      <div className="flex items-center justify-between border-b border-black/8 px-4 py-3">
-        <div className="flex items-center gap-2 text-xs font-semibold text-neutral-800">
-          <History className="size-3.5" />
-          Version history
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 cursor-pointer"
-        >
-          <X className="size-3.5" />
-        </button>
-      </div>
-
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (!msg.trim() || busy) return;
-          setBusy(true);
-          try {
-            await onSavePinned(msg.trim());
-            setMsg("");
-          } finally {
-            setBusy(false);
-          }
-        }}
-        className="border-b border-black/8 p-3 space-y-2"
-      >
-        <div className="text-[11px] font-medium text-neutral-500">
-          Save named checkpoint (kept permanently)
-        </div>
-        <div className="flex gap-1.5">
-          <input
-            type="text"
-            value={msg}
-            onChange={(e) => setMsg(e.target.value)}
-            placeholder="e.g. Review feedback addressed"
-            className="flex-1 rounded-lg border border-black/10 px-2.5 py-1.5 text-xs outline-none focus:border-black/30"
-          />
+    <aside
+      aria-label="Version history"
+      className="history-drawer no-print flex h-full w-[340px] shrink-0 flex-col border-l border-black/8 bg-white"
+    >
+      <div className="pane-body flex min-h-0 flex-1 flex-col">
+        <div className="flex items-center justify-between px-4 pt-3 pb-2">
+          <span className="text-[13px] font-semibold text-neutral-900">Version history</span>
           <button
-            type="submit"
-            disabled={busy || !msg.trim()}
-            className="rounded-lg bg-neutral-900 px-2.5 py-1.5 text-xs font-medium text-white disabled:opacity-40 cursor-pointer"
+            type="button"
+            onClick={p.onClose}
+            aria-label="Close version history"
+            className="comment-press cursor-pointer rounded-md p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
           >
-            Save
+            <X className="size-3.5" />
           </button>
         </div>
-      </form>
 
-      <div className="flex-1 space-y-1.5 overflow-y-auto p-3">
-        <button
-          type="button"
-          onClick={() => onSelectCheckpoint(undefined)}
-          className={`w-full rounded-xl border px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
-            !activeCheckpointId
-              ? "border-neutral-900 bg-neutral-900 text-white"
-              : "border-black/8 bg-white hover:bg-neutral-50"
-          }`}
-        >
-          <div className="font-medium">Current live version</div>
-          <div
-            className={`text-[11px] ${!activeCheckpointId ? "text-neutral-300" : "text-neutral-400"}`}
-          >
-            Real-time collaborative editing
+        <div className="px-4 pb-3">
+          <div className="flex gap-0.5 rounded-lg bg-neutral-100 p-0.5 text-xs">
+            {(
+              [
+                ["all", "All", p.checkpoints.length],
+                ["named", "Named", named.length],
+              ] as const
+            ).map(([v, text, n]) => (
+              <button
+                type="button"
+                key={v}
+                onClick={() => setFilter(v)}
+                aria-pressed={filter === v}
+                className={`comment-press flex-1 cursor-pointer rounded-md px-2.5 py-1 font-medium ${
+                  filter === v
+                    ? "bg-white text-neutral-900 shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
+                    : "text-neutral-500 hover:text-neutral-800"
+                }`}
+              >
+                {text} <span className="tabular-nums text-neutral-400">{n}</span>
+              </button>
+            ))}
           </div>
-        </button>
+        </div>
 
-        {checkpoints.map((cp) => {
-          const active = cp.id === activeCheckpointId;
-          return (
-            <div
-              key={cp.id}
-              onClick={() => onSelectCheckpoint(cp.id)}
-              className={`rounded-xl border p-3 transition-colors cursor-pointer ${
-                active
-                  ? "border-neutral-900 bg-neutral-50"
-                  : "border-black/8 bg-white hover:border-black/20"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  {cp.pinned && <Bookmark className="size-3 text-amber-500 fill-amber-400" />}
-                  <span className="text-xs font-medium text-neutral-900">
-                    {cp.message || TRIGGER_LABELS[cp.trigger_reason] || cp.trigger_reason}
-                  </span>
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: arrow-key roving over the row buttons */}
+        <div
+          ref={list}
+          onKeyDown={onListKey}
+          className="min-h-0 flex-1 overflow-y-auto border-t border-black/[0.06]"
+        >
+          <button
+            type="button"
+            data-row
+            aria-current={!viewing ? "true" : undefined}
+            onClick={() => p.onSelectCheckpoint(undefined)}
+            className={`${rowClass(!viewing)} items-center border-b border-black/[0.06] py-2.5`}
+          >
+            <span className="grid size-5 shrink-0 place-items-center">
+              <span className="block size-2 rounded-full bg-emerald-500 shadow-[0_0_0_3px_rgba(16,185,129,0.18)]" />
+            </span>
+            <span className="text-[13px] font-medium text-neutral-900">Current version</span>
+          </button>
+
+          {shown.length === 0 && (
+            <p className="px-6 py-10 text-center text-xs leading-relaxed text-neutral-400">
+              No named versions yet. Name the current version to keep it for good; auto-saves get
+              thinned out over time.
+            </p>
+          )}
+
+          {days.map((g) => (
+            <section key={g.day}>
+              <h3 className="sticky top-0 z-10 m-0 bg-white/95 px-4 pt-3 pb-1 text-[11px] font-medium text-neutral-400 backdrop-blur">
+                {g.day}
+              </h3>
+              {g.items.map((cp) => {
+                const on = cp.id === active?.id;
+                return (
+                  <button
+                    type="button"
+                    data-row
+                    key={cp.id}
+                    aria-current={on ? "true" : undefined}
+                    onClick={() => p.onSelectCheckpoint(cp.id)}
+                    className={`${rowClass(on)} py-2`}
+                  >
+                    {cp.actor ? (
+                      <Avatar actor={cp.actor} size={20} />
+                    ) : (
+                      <span className="size-5 shrink-0" />
+                    )}
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5">
+                        {cp.pinned && (
+                          <Bookmark className="size-3 shrink-0 fill-amber-400 text-amber-500" />
+                        )}
+                        <span
+                          className={`truncate text-[13px] ${
+                            cp.pinned
+                              ? "font-semibold text-neutral-900"
+                              : "font-medium text-neutral-700"
+                          }`}
+                        >
+                          {label(cp)}
+                        </span>
+                        <time className="ml-auto shrink-0 pl-2 text-xs tabular-nums text-neutral-400">
+                          {clock(cp.created_at)}
+                        </time>
+                      </span>
+                      <span className="mt-0.5 block truncate text-xs text-neutral-500">
+                        {cp.actor?.name ?? "System"}
+                        {changesIn(cp) > 0 && ` · ${plural(changesIn(cp), "change")}`}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </section>
+          ))}
+        </div>
+
+        <div className="border-t border-black/[0.06] p-3">
+          {viewing ? (
+            // Keyed by mode, not id: walking rows with ↑/↓ must not replay the entrance.
+            <div key="restore" className="history-foot flex items-center gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-xs font-medium text-neutral-900">
+                  {active ? label(active) : "Loading version…"}
                 </div>
-                <span className="text-[10px] font-mono text-neutral-400">rev {cp.rev}</span>
+                {active && (
+                  <div className="text-[11px] text-neutral-500">
+                    {dayLabel(active.created_at)}, {clock(active.created_at)}
+                  </div>
+                )}
               </div>
-
-              <div className="mt-1 flex items-center justify-between text-[11px] text-neutral-500">
-                <div className="flex items-center gap-1.5">
-                  {cp.actor && (
-                    <>
-                      <span
-                        className="size-2 rounded-full"
-                        style={{ background: cp.actor.color ?? "#2563eb" }}
-                      />
-                      <span>{cp.actor.name}</span>
-                    </>
-                  )}
-                </div>
-                <time>
-                  {new Date(cp.created_at).toLocaleString("en-US", {
-                    month: "short",
-                    day: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </time>
-              </div>
-
-              {active && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={async (e) => {
-                    e.stopPropagation();
-                    setBusy(true);
-                    try {
-                      await onRestore(cp.id);
-                    } finally {
-                      setBusy(false);
-                    }
-                  }}
-                  className="mt-2 inline-flex items-center gap-1 rounded-lg bg-neutral-900 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-neutral-700 cursor-pointer"
-                >
-                  <RotateCcw className="size-3" />
-                  Restore this version
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={busy || !active}
+                onClick={() => active && run(() => p.onRestore(active.id))}
+                className="comment-press inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-700 disabled:opacity-40"
+              >
+                <RotateCcw className="size-3" />
+                {busy ? "Restoring…" : "Restore"}
+              </button>
             </div>
-          );
-        })}
+          ) : (
+            <form
+              key="name"
+              className="history-foot flex gap-1.5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!msg.trim() || busy) return;
+                run(async () => {
+                  await p.onSavePinned(msg.trim());
+                  setMsg("");
+                  setFilter("all");
+                });
+              }}
+            >
+              <input
+                value={msg}
+                onChange={(e) => setMsg(e.target.value)}
+                aria-label="Version name"
+                placeholder="Name this version…"
+                className="min-w-0 flex-1 rounded-lg border border-black/10 px-2.5 py-1.5 text-xs outline-none focus:border-black/30"
+              />
+              <button
+                type="submit"
+                disabled={busy || !msg.trim()}
+                className="comment-press cursor-pointer rounded-lg bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40"
+              >
+                {busy ? "Saving…" : "Save"}
+              </button>
+            </form>
+          )}
+        </div>
       </div>
     </aside>
   );

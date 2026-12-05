@@ -34,7 +34,7 @@ export function CommentsPane(p: CommentsPaneProps) {
       aria-label="All comments"
       className="comments-pane no-print flex h-full w-[340px] shrink-0 flex-col border-l border-black/8 bg-white"
     >
-      <div className="comments-pane-body flex min-h-0 flex-1 flex-col">
+      <div className="pane-body flex min-h-0 flex-1 flex-col">
         <div className="flex items-center justify-between px-4 pt-3 pb-2">
           <span className="text-[13px] font-semibold text-neutral-900">Comments</span>
           <button

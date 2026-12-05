@@ -23,6 +23,9 @@ import { DocSyncClient, type PeerPresence } from "./sync-client";
 // Comments get a margin only when the whole row fits: px-14 padding on both sides, the w-48
 // outline, gap-10, the 720px column, then the comment margin. Narrower pages show them inline.
 const MARGIN_LAYOUT_MIN = 56 * 2 + 192 + 40 + 720 + MARGIN_GAP + MARGIN_WIDTH;
+/** Set when the history pane picks a version. The page remounts per version; the new one reads
+ *  this to reopen the pane and focus the picked row. */
+let fromHistoryPane = false;
 
 interface DocPageProps {
   id?: string;
@@ -58,7 +61,13 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
   const [backlinks, setBacklinks] = useState<BacklinkItem[]>([]);
   const [peers, setPeers] = useState<PeerPresence[]>([]);
 
-  const [drawer, setDrawer] = useState<"comments" | "history" | null>(null);
+  const [openedFromHistory] = useState(() => fromHistoryPane);
+  const [drawer, setDrawer] = useState<"comments" | "history" | null>(() =>
+    openedFromHistory || checkpoint ? "history" : null,
+  );
+  useEffect(() => {
+    fromHistoryPane = false;
+  }, []);
   const [pendingAnchor, setPendingAnchor] = useState<CommentAnchor | null>(null);
   const [activeComment, setActiveComment] = useState<string | null>(null);
   // Elements, not refs: the comment layer measures them and must re-run once they mount.
@@ -510,9 +519,16 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
           <HistoryDrawer
             checkpoints={checkpoints}
             activeCheckpointId={checkpoint}
-            onSelectCheckpoint={(cpId) =>
-              navigate(cpId ? `/a/${artifactId}/v/${cpId}` : `/a/${artifactId}`)
-            }
+            focusSelected={openedFromHistory}
+            onSelectCheckpoint={(cpId) => {
+              // Same URL means no remount, and nothing would clear the flag.
+              if (cpId === checkpoint) return;
+              fromHistoryPane = true;
+              // Stepping between versions replaces the entry, so Back leaves history in one step.
+              navigate(cpId ? `/a/${artifactId}/v/${cpId}` : `/a/${artifactId}`, {
+                replace: Boolean(checkpoint),
+              });
+            }}
             onSavePinned={async (message) => {
               const cp = await api.commitCheckpoint(artifactId, message);
               setCheckpoints((prev) => (prev.some((c) => c.id === cp.id) ? prev : [cp, ...prev]));
