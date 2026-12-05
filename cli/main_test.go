@@ -170,3 +170,48 @@ func TestCLIReadFormat(t *testing.T) {
 		t.Fatal("unknown --format must fail")
 	}
 }
+
+func TestSkillsInstallConfirmsThenWritesEmbeddedSkill(t *testing.T) {
+	t.Setenv("ARTIFACT_URL", "https://unreachable.invalid") // no token: proves no client is built
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	defer func(r io.Reader) { confirmIn = r }(confirmIn)
+	var out bytes.Buffer
+
+	confirmIn = strings.NewReader("") // EOF, e.g. cron with no terminal: refuse, never hang
+	if err := run([]string{"skills", "install"}, &out); err == nil {
+		t.Fatal("installed without confirmation")
+	}
+	if _, err := os.Stat(home + "/.claude"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("wrote files before confirmation")
+	}
+
+	stale := home + "/.agents/skills/artifact-server/old.md"
+	_ = os.MkdirAll(home+"/.agents/skills/artifact-server", 0o755)
+	_ = os.WriteFile(stale, []byte("x"), 0o644)
+	confirmIn = strings.NewReader("y\n")
+	if err := run([]string{"skills", "install"}, &out); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	for _, d := range []string{"/.claude/skills", "/.agents/skills"} {
+		for _, f := range []string{"SKILL.md", "references/cli.md"} {
+			if _, err := os.Stat(home + d + "/artifact-server/" + f); err != nil {
+				t.Fatalf("missing %s%s: %v", d, f, err)
+			}
+		}
+	}
+	if _, err := os.Stat(stale); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stale file kept: %v", err)
+	}
+
+	dir := t.TempDir()
+	if err := run([]string{"skills", "install", "--dir", dir, "--yes"}, &out); err != nil {
+		t.Fatalf("--dir --yes: %v", err)
+	}
+	if _, err := os.Stat(dir + "/artifact-server/SKILL.md"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"skills"}, &out); err == nil {
+		t.Fatal("bare `skills` should print usage error")
+	}
+}
