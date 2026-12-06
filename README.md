@@ -80,7 +80,14 @@ opencode mcp auth artifacts
 Antigravity (`agy`): add this to `~/.gemini/config/mcp_config.json`, then sign in from `/mcp`:
 
 ```json
-{ "mcpServers": { "artifacts": { "serverUrl": "https://docs-mcp.example.com/mcp" } } }
+{
+  "mcpServers": {
+    "artifacts": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://artifacts-mcp.kenichirog.com/mcp"]
+    }
+  }
+}
 ```
 
 After you sign in once, it stays signed in for two weeks.
