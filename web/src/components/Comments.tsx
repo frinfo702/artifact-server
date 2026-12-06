@@ -495,6 +495,14 @@ export function CommentLayer(p: CommentLayerProps) {
     const hitTest = (x: number, y: number) =>
       Object.entries(ranges.current).find(([id, r]) => id !== "pending" && hits(r, x, y))?.[0] ??
       null;
+    // The block beside the pointer while it is in the margin just right of the text. Not while it
+    // is over the text: there the trigger hopped from block to block, chasing the pointer.
+    const gutterBlock = (e: PointerEvent) => {
+      const col = p.column?.getBoundingClientRect();
+      if (!col || e.clientX < col.right || e.clientX > col.right + MARGIN_GAP) return null;
+      const at = document.elementFromPoint(col.right - 1, e.clientY);
+      return at?.closest<HTMLElement>(".bn-block-outer[data-id]")?.dataset.id ?? null;
+    };
     const onClick = (e: MouseEvent) => {
       if ((e.target as HTMLElement).closest("[data-comment-card], .bn-formatting-toolbar")) return;
       if (!getSelection()?.isCollapsed) return;
@@ -504,7 +512,7 @@ export function CommentLayer(p: CommentLayerProps) {
       const t = e.target as HTMLElement;
       // Keep the gutter trigger while the pointer is on it or its tray is open.
       if (!t.closest(".rx-gutter") && !box.querySelector(".rx-gutter .tray:popover-open")) {
-        setHoverBlock(t.closest<HTMLElement>(".bn-block-outer[data-id]")?.dataset.id ?? null);
+        setHoverBlock(gutterBlock(e));
       }
       if (t.closest("[data-comment-card]")) return;
       const id = hitTest(e.clientX, e.clientY);
@@ -525,7 +533,7 @@ export function CommentLayer(p: CommentLayerProps) {
       box.removeEventListener("pointerleave", onLeave);
       document.removeEventListener("keydown", onKey);
     };
-  }, [p.container, onActiveChange]);
+  }, [p.container, p.column, onActiveChange]);
 
   // Opening a thread that is off screen (e.g. from the toolbar's comment button) scrolls to it.
   useEffect(() => {
