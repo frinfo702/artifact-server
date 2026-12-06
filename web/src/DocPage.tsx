@@ -113,7 +113,6 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
   const reactor: Actor = isShare
     ? { id: `guest:${guestKey}`, name: guestKey, kind: "human", color: "#0891b2" }
     : me;
-  // Block reactions show only beside the column, so only that layout offers adding one.
   const layerMode = wide && (!drawer || clearOfPane) ? "margin" : "inline";
 
   /** Rewrite one target's reactions from the latest state. */
@@ -560,11 +559,9 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
                   }}
                   blockReactions={blockReactions}
                   reactorId={reactor.id}
-                  onReactBlock={
-                    layerMode === "margin"
-                      ? (blockId, emoji) => onReact("block", blockId, emoji)
-                      : undefined
-                  }
+                  // Offered in both layouts: block reactions show in the margin, or under their
+                  // block on a narrow page (CommentLayer).
+                  onReactBlock={(blockId, emoji) => onReact("block", blockId, emoji)}
                 />
               </main>
 

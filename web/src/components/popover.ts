@@ -29,11 +29,12 @@ export function place(
   const side: Side =
     fitsBelow && fitsAbove ? prefer : fitsBelow ? "bottom" : fitsAbove ? "top" : roomier;
   const want = align === "start" ? r.left - 4 : r.left + r.width / 2 - w / 2;
-  const left = Math.max(PAD, Math.min(want, vw - w - PAD));
+  // Whole pixels: at a fractional spot the popover re-rasterizes, and shifts, when its open animation ends.
+  const left = Math.round(Math.max(PAD, Math.min(want, vw - w - PAD)));
   // Where the trigger sits along the popover: the reveal and scale grow out of this point.
   const ox = Math.max(0, Math.min(r.left + r.width / 2 - left, w));
   pop.style.left = `${left}px`;
-  const top = Math.max(PAD, Math.min(side === "bottom" ? below : above, vh - h - PAD));
+  const top = Math.round(Math.max(PAD, Math.min(side === "bottom" ? below : above, vh - h - PAD)));
   pop.style.top = `${top}px`;
   pop.style.setProperty("--ox", `${ox}px`);
   pop.dataset.side = side;

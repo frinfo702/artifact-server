@@ -11,6 +11,8 @@ export const MARGIN_WIDTH = 300;
 export const MARGIN_GAP = 40;
 const INLINE_WIDTH = 360;
 const STACK_GAP = 10;
+// Below a block with reactions on a narrow page: the 26px bar and a little air.
+const INLINE_BAR_ROOM = 32;
 
 interface Geo {
   top: number;
@@ -365,7 +367,8 @@ export interface CommentLayerProps extends ReactProps {
   /** The document column. */
   column: HTMLElement | null;
   comments: CommentThread[];
-  /** Reactions on blocks, by block id: shown in the margin, level with their block. */
+  /** Reactions on blocks, by block id: in the margin level with their block, or just under it
+   *  on a narrow page. */
   blockReactions: Record<string, Reaction[]>;
   pending: CommentAnchor | null;
   active: string | null;
@@ -385,8 +388,8 @@ export function CommentLayer(p: CommentLayerProps) {
   const [hovered, setHovered] = useState<string | null>(null);
   // The block under the pointer, for the gutter's add-reaction trigger.
   const [hoverBlock, setHoverBlock] = useState<string | null>(null);
-  // Box-relative tops of the blocks with reactions, and of the hovered one.
-  const [blockTops, setBlockTops] = useState<Record<string, number>>({});
+  // Box-relative boxes of the blocks with reactions, and of the hovered one.
+  const [blockBoxes, setBlockBoxes] = useState<Record<string, Geo>>({});
   const [tick, setTick] = useState(0);
   // Reply drafts by thread, kept here so collapsing a card (a click elsewhere) doesn't drop them.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -446,12 +449,13 @@ export function CommentLayer(p: CommentLayerProps) {
     }
     ranges.current = nextRanges;
     setGeo(g);
-    const bt: Record<string, number> = {};
+    const bb: Record<string, Geo> = {};
     for (const id of [...Object.keys(p.blockReactions), ...(hoverBlock ? [hoverBlock] : [])]) {
       const r = blockContent(col, id)?.getBoundingClientRect();
-      if (r) bt[id] = r.top - base.top;
+      if (r)
+        bb[id] = { top: r.top - base.top, left: r.left - base.left, bottom: r.bottom - base.top };
     }
-    setBlockTops(bt);
+    setBlockBoxes(bb);
     setColumn({ left: col.offsetLeft, right: col.offsetLeft + col.offsetWidth });
 
     const hot = new Set([p.active, hovered, "pending"]);
@@ -537,7 +541,7 @@ export function CommentLayer(p: CommentLayerProps) {
     ...p,
     open,
     geo,
-    blockTops,
+    blockBoxes,
     cols: column,
     hovered,
     setHovered,
@@ -548,13 +552,20 @@ export function CommentLayer(p: CommentLayerProps) {
     p.mode === "margin" &&
     p.canComment &&
     hoverBlock &&
-    blockTops[hoverBlock] !== undefined &&
+    blockBoxes[hoverBlock] !== undefined &&
     !p.blockReactions[hoverBlock]?.length
-      ? { id: hoverBlock, top: blockTops[hoverBlock] }
+      ? { id: hoverBlock, top: blockBoxes[hoverBlock].top }
       : null;
   return (
     <div className="comment-layer no-print">
-      {p.mode === "margin" ? <MarginCards {...props} /> : <InlineCard {...props} />}
+      {p.mode === "margin" ? (
+        <MarginCards {...props} />
+      ) : (
+        <>
+          <InlineBars {...props} />
+          <InlineCard {...props} />
+        </>
+      )}
       {gutter && (
         <div
           key={gutter.id}
@@ -575,7 +586,7 @@ export function CommentLayer(p: CommentLayerProps) {
 type ViewProps = CommentLayerProps & {
   open: CommentThread[];
   geo: Record<string, Geo>;
-  blockTops: Record<string, number>;
+  blockBoxes: Record<string, Geo>;
   cols: { left: number; right: number };
   hovered: string | null;
   setHovered: (id: string | null) => void;
@@ -646,9 +657,9 @@ function MarginCards(p: ViewProps) {
       ? [{ id: "pending", top: p.geo.pending.top - 12, order: p.geo.pending.top }]
       : []),
   ];
-  const bars: Item[] = Object.entries(p.blockTops)
+  const bars: Item[] = Object.entries(p.blockBoxes)
     .filter(([b]) => p.blockReactions[b]?.length)
-    .map(([b, top]) => {
+    .map(([b, { top }]) => {
       const onBlock = p.open.filter((c) => c.anchor.block_id === b && p.geo[c.id]);
       const after = Math.max(top, ...onBlock.map((c) => p.geo[c.id].top));
       return { id: `rx:${b}`, block: b, top: top - 1, order: after + 0.5 };
@@ -742,6 +753,35 @@ function MarginCards(p: ViewProps) {
       </div>
     );
   });
+}
+
+/** Narrow pages: each block's reactions sit just under its text, in room a style rule makes
+ *  below the block (CSS only; ProseMirror's DOM stays untouched). */
+function InlineBars(p: ViewProps) {
+  const ids = Object.keys(p.blockReactions).filter((b) => p.blockReactions[b]?.length);
+  if (!ids.length) return null;
+  const room = ids
+    .map((b) => `.bn-block-outer[data-id="${CSS.escape(b)}"] > .bn-block > .bn-block-content`)
+    .join(",\n");
+  return (
+    <>
+      <style>{`@media screen { ${room} { margin-bottom: ${INLINE_BAR_ROOM}px; } }`}</style>
+      {ids.map((b) => {
+        const g = p.blockBoxes[b];
+        if (!g) return null;
+        return (
+          <div key={b} className="rx-inline" style={{ top: g.bottom + 2, left: g.left, maxWidth: p.cols.right - g.left }}>
+            <ReactionBar
+              reactions={p.blockReactions[b]}
+              me={p.me}
+              readOnly={!p.canComment}
+              onToggle={(e) => p.onReact("block", b, e)}
+            />
+          </div>
+        );
+      })}
+    </>
+  );
 }
 
 /** Narrow pages: no margin; the open thread unfolds just below its quote. */

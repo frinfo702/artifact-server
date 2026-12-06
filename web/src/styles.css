@@ -427,15 +427,12 @@ body {
   color: rgba(17, 17, 17, 0.7) !important;
   font-size: 12px !important;
   font-weight: 460 !important;
+  /* No press scale. These are pressed constantly, and the menus they open (block type, color,
+     link) are positioned against the button every frame: a shrinking button drags its menu
+     sideways and back, which reads as a shiver. Hover and pressed backgrounds are the feedback. */
   transition:
     background-color 120ms ease,
-    color 120ms ease,
-    transform 120ms var(--ease-out);
-}
-.artifact-floating-toolbar-wrap button:not(.tray *):active,
-.artifact-floating-toolbar-wrap [data-slot="toggle"]:not(.tray *):active,
-.bn-shadcn .bn-link-toolbar button:active {
-  transform: scale(0.96);
+    color 120ms ease;
 }
 .artifact-floating-toolbar-wrap button:not(.tray *)[data-state="on"],
 .artifact-floating-toolbar-wrap [data-slot="toggle"]:not(.tray *)[data-state="on"],
@@ -540,6 +537,11 @@ body {
 .bn-shadcn .bn-suggestion-menu svg {
   width: 14px !important;
   height: 14px !important;
+}
+/* Select options (block type): BlockNote's focus:bg-accent class has no generated CSS here, so the
+   option under the pointer or arrow keys showed nothing. Instant, like the toolbar's own hover. */
+.bn-shadcn [role="option"][data-highlighted] {
+  background: rgba(0, 0, 0, 0.05);
 }
 
 /* List page editorial rows */
@@ -1117,6 +1119,10 @@ body {
   transition-property: transform, opacity, background-color, border-color, color;
   transition-duration: 120ms, 160ms, 150ms, 150ms, 150ms;
   transition-timing-function: var(--ease-out), ease-out, ease-out, ease-out, ease-out;
+  /* Emoji widths put chips at fractional x. A press would promote the chip to its own layer, which
+     snaps to the pixel grid, then drop it back: a ~0.4px jump on press and release. A standing
+     layer keeps one rasterization (one layer per chip: fine until a doc has hundreds). */
+  will-change: transform;
   @starting-style { transform: scale(0.9); opacity: 0; }
 }
 .rx-chip:active:not([aria-disabled]) { transform: scale(0.94); }
@@ -1142,9 +1148,10 @@ body {
   width: 30px; height: 26px; border-radius: 999px;
   border: 1px solid transparent; background: transparent; color: rgba(0, 0, 0, 0.38);
   cursor: pointer;
-  transition: transform 120ms var(--ease-out), opacity 150ms ease-out, background-color 150ms ease-out, color 150ms ease-out;
+  transition: opacity 150ms ease-out, background-color 150ms ease-out, color 150ms ease-out;
 }
-.rx-trigger:active { transform: scale(0.94); }
+/* No press scale: the tray unrolls out of this button, and an anchor that shrinks and springs back
+   under it reads as a jolt. The tray opening is the feedback. */
 [data-open] > .rx-trigger { background: #f0f0ed; color: rgba(0, 0, 0, 0.7); }
 @media (hover: hover) and (pointer: fine) {
   .rx-trigger:hover { background: #f0f0ed; color: rgba(0, 0, 0, 0.7); }
@@ -1275,3 +1282,6 @@ body {
 
 /* A block with no reactions yet: the trigger waits in the gutter between the text and the rail. */
 .rx-gutter { position: absolute; z-index: 3; }
+/* Narrow pages: a block's reactions under its text (Comments.tsx, InlineBars). */
+/* The layer has no width of its own, so size to the chips (capped at the column's edge, inline). */
+.rx-inline { position: absolute; z-index: 3; width: max-content; }
