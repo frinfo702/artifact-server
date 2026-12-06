@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   type Block,
   type DocState,
+  type InlineNode,
   type Op,
   applyBatch,
   applyOp,
@@ -19,7 +20,6 @@ import {
   planCheckpointCompaction,
   transformAnchor,
   transformBatch,
-  transformTextDelta,
 } from "../src/index.js";
 
 function seededRng(seed: number) {
@@ -43,7 +43,7 @@ describe("fractional indexing", () => {
       expect(compareSortKey(keys[i - 1], keys[i])).toBe(-1);
     }
     // Insert 50 items repeatedly at the left boundary and midpoints
-    let list = [...keys];
+    const list = [...keys];
     for (let step = 0; step < 50; step++) {
       const idx = step % (list.length + 1);
       const a = idx > 0 ? list[idx - 1] : null;
@@ -91,7 +91,7 @@ describe("unicode code-point OT & anchor tracking", () => {
     const opAPrime = transformBatch([opA], [opB], "left");
     const cFinal = applyBatch(c1, opAPrime).state;
 
-    expect(inlinePlainText(sFinal.blocks["blk_1"].content)).toBe("🚀🔥beta done");
+    expect(inlinePlainText(sFinal.blocks.blk_1.content)).toBe("🚀🔥beta done");
     expect(sFinal).toEqual(cFinal);
   });
 
@@ -329,7 +329,7 @@ describe("Jupiter 5-client OT convergence fuzz test", () => {
           c.buffer = [];
 
           // Server processes inflight batch
-          const missed = opLog.filter((e) => e.rev > c.inflight!.baseRev).flatMap((e) => e.ops);
+          const missed = opLog.filter((e) => e.rev > c.confirmedRev).flatMap((e) => e.ops);
           const transformed = transformBatch(c.inflight.ops, missed, "right");
           serverState = applyBatch(serverState, transformed).state;
           serverRev += 1;
@@ -467,7 +467,9 @@ See @[Mock](art_design1) and **important** spec.
     const after = applyBatch(state, ops).state;
     const ord = orderedBlocks(Object.values(after.blocks));
     expect(ord.map((b) => b.id)).toEqual(["blk_b", "blk_a"]);
-    expect(inlineNodesToMarkdown(after.blocks["blk_a"].content as any)).toBe("Hello brave world");
+    expect(inlineNodesToMarkdown(after.blocks.blk_a.content as InlineNode[])).toBe(
+      "Hello brave world",
+    );
   });
 });
 

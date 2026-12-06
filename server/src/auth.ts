@@ -1,5 +1,4 @@
 import type { Actor } from "@artifact/core";
-import type { Context } from "hono";
 import type { Env } from "./env.js";
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "::1"]);

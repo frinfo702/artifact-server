@@ -97,7 +97,7 @@ export async function publishDesign(
       bytes = new TextEncoder().encode(f.text);
       decodedText.set(f.path, f.text);
     } else {
-      const bin = atob(f.base64!);
+      const bin = atob(f.base64 ?? "");
       bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     }
@@ -185,7 +185,7 @@ export async function readDesign(
       share_token: string | null;
       updated_at: string;
     }>();
-  if (!art || art.kind !== "design") throw new NotFoundError(`no design ${artifactId}`);
+  if (art?.kind !== "design") throw new NotFoundError(`no design ${artifactId}`);
 
   const ver = checkpoint
     ? await env.DB.prepare(
@@ -243,7 +243,7 @@ export async function readDesign(
     version: ver.id,
     checkpoint: ver.number,
     created_at: ver.created_at,
-    review_url: `${env.APP_ORIGIN}/a/${art.id}` + (ver.number ? `/v/${ver.number}` : ""),
+    review_url: `${env.APP_ORIGIN}/a/${art.id}${ver.number ? `/v/${ver.number}` : ""}`,
     content_url: `${env.CONTENT_ORIGIN}/v/${ver.content_token}/`,
     share: {
       mode: art.share_mode,

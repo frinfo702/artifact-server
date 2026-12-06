@@ -2,12 +2,6 @@ import "@blocknote/core/fonts/inter.css";
 import "@blocknote/shadcn/style.css";
 
 import {
-  BlockNoteSchema,
-  defaultBlockSpecs,
-  defaultInlineContentSpecs,
-  defaultStyleSpecs,
-} from "@blocknote/core";
-import {
   FormattingToolbarExtension,
   filterSuggestionItems,
   SideMenuExtension,
@@ -17,6 +11,7 @@ import {
   BasicTextStyleButton,
   BlockTypeSelect,
   ColorStyleButton,
+  type Components,
   CreateLinkButton,
   DragHandleMenu,
   ExtendButton,
@@ -47,6 +42,7 @@ import {
   type InlineNode,
   type Reaction,
   type TableContent,
+  type TextStyles,
   type TreeInputNode,
   blocksToTree,
   type BlockTreeNode,
@@ -64,39 +60,42 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import type { PeerPresence } from "../sync-client";
-import { Callout } from "./CalloutBlock";
-import { CodeBlock } from "./CodeBlock";
-import { Footnote, FootnoteRef, collectFootnotes, setFootnoteNotes } from "./Footnotes";
-import { ImageBlock } from "./ImageBlock";
-import { InlineMath } from "./InlineMath";
+import { collectFootnotes, setFootnoteNotes } from "./Footnotes";
 import { MarkdownInputRules, markdownPasteHandler, pasteMarkdown } from "./MarkdownInput";
-import { NumberedListBlock } from "./NumberedList";
 import { ReactionMenu } from "./Reactions";
-import { Kbd, Sub, Sup } from "./marks";
 import { GroupedSlashMenu, slashItems } from "./SlashMenu";
-import { ToggleBlock } from "./ToggleBlock";
-import { ArtifactMention } from "./MentionInline";
+import { type BnPartialBlock, schema } from "./schema";
 
-const schema = BlockNoteSchema.create({
-  blockSpecs: {
-    ...defaultBlockSpecs,
-    callout: Callout(),
-    codeBlock: CodeBlock(),
-    toggleListItem: ToggleBlock(),
-    numberedListItem: NumberedListBlock(),
-    image: ImageBlock(),
-    footnote: Footnote(),
-  },
-  inlineContentSpecs: {
-    ...defaultInlineContentSpecs,
-    artifactMention: ArtifactMention,
-    math: InlineMath,
-    footnoteRef: FootnoteRef,
-  },
-  styleSpecs: { ...defaultStyleSpecs, kbd: Kbd, sub: Sub, sup: Sup },
-});
+// BlockNote's JSON as the converters below read and write it. Looser than the schema's own
+// types: blocks built from core data reach BlockNote through one cast, in coreBlocksToBn.
+interface BnInline {
+  type: string;
+  text?: string;
+  href?: string;
+  styles?: TextStyles;
+  props?: Record<string, unknown>;
+  content?: BnInline[];
+}
+interface BnCell {
+  type: "tableCell";
+  props?: { textAlignment?: string };
+  content?: BnInline[];
+}
+interface BnTable {
+  type: "tableContent";
+  columnWidths?: (number | undefined)[];
+  headerRows?: number;
+  rows?: { cells?: (BnInline[] | BnCell)[] }[];
+}
+interface BnJson {
+  id?: string;
+  type: string;
+  props?: Record<string, unknown>;
+  content?: BnInline[] | BnTable;
+  children?: BnJson[];
+}
 
-function coreInlineToBn(nodes: InlineNode[]): any[] {
+function coreInlineToBn(nodes: InlineNode[]): BnInline[] {
   return nodes.map((n) => {
     if (n.type === "math") return { type: "math", props: { latex: n.latex } };
     if (n.type === "footnoteRef") return { type: "footnoteRef", props: { label: n.label } };
@@ -117,7 +116,7 @@ function coreInlineToBn(nodes: InlineNode[]): any[] {
   });
 }
 
-function bnInlineToCore(nodes: any): InlineNode[] {
+function bnInlineToCore(nodes: BnInline[] | undefined): InlineNode[] {
   if (!Array.isArray(nodes)) return [];
   const out: InlineNode[] = [];
   for (const n of nodes) {
@@ -131,7 +130,7 @@ function bnInlineToCore(nodes: any): InlineNode[] {
       out.push({
         type: "link",
         href: String(n.href ?? ""),
-        content: (Array.isArray(n.content) ? n.content : []).map((c: any) => ({
+        content: (Array.isArray(n.content) ? n.content : []).map((c) => ({
           type: "text" as const,
           text: String(c.text ?? ""),
           ...(c.styles && Object.keys(c.styles).length ? { styles: c.styles } : {}),
@@ -152,9 +151,9 @@ function bnInlineToCore(nodes: any): InlineNode[] {
   return out;
 }
 
-function coreTreeNodeToBn(node: BlockTreeNode): any {
+function coreTreeNodeToBn(node: BlockTreeNode): BnJson {
   const type = node.type;
-  let content: any;
+  let content: BnJson["content"];
   if (isTableContent(node.content)) {
     knownAlign.set(node.id, node.content.columnAlign);
     content = {
@@ -185,12 +184,12 @@ function coreTreeNodeToBn(node: BlockTreeNode): any {
   };
 }
 
-export function coreBlocksToBn(blocks: CoreBlock[]): any[] {
+export function coreBlocksToBn(blocks: CoreBlock[]): BnPartialBlock[] {
   const tree = blocksToTree(blocks);
   if (tree.length === 0) {
     return [{ type: "paragraph", content: [] }];
   }
-  return tree.map(coreTreeNodeToBn);
+  return tree.map(coreTreeNodeToBn) as BnPartialBlock[];
 }
 
 // Last known column alignment per table. BlockNote can't tell an explicit left (`:---`) from none,
@@ -198,7 +197,10 @@ export function coreBlocksToBn(blocks: CoreBlock[]): any[] {
 const knownAlign = new Map<string, TableContent["columnAlign"]>();
 
 /** GFM alignment per column, read from the first row's cells; omitted when no column has one. */
-function columnAlign(id: string, cells: any[] | undefined): Pick<TableContent, "columnAlign"> {
+function columnAlign(
+  id: string,
+  cells: (BnInline[] | BnCell)[] | undefined,
+): Pick<TableContent, "columnAlign"> {
   const before = knownAlign.get(id);
   const align = (cells ?? []).map((c, i) => {
     const a = Array.isArray(c) ? undefined : c?.props?.textAlignment;
@@ -223,7 +225,7 @@ function withoutDefaults(type: string, props: Record<string, unknown>) {
   );
 }
 
-export function bnBlocksToTreeInput(bnBlocks: any[]): TreeInputNode[] {
+export function bnBlocksToTreeInput(bnBlocks: BnJson[]): TreeInputNode[] {
   return bnBlocks.map((b) => {
     let content: BlockContent;
     if (b.content && !Array.isArray(b.content) && b.content.type === "tableContent") {
@@ -232,19 +234,19 @@ export function bnBlocksToTreeInput(bnBlocks: any[]): TreeInputNode[] {
         columnWidths: b.content.columnWidths,
         headerRows: b.content.headerRows,
         ...columnAlign(String(b.id), b.content.rows?.[0]?.cells),
-        rows: (b.content.rows ?? []).map((r: any) => ({
-          cells: (r.cells ?? []).map((c: any) =>
+        rows: (b.content.rows ?? []).map((r) => ({
+          cells: (r.cells ?? []).map((c) =>
             Array.isArray(c) ? bnInlineToCore(c) : bnInlineToCore(c?.content),
           ),
         })),
       };
       content = tc;
     } else {
-      content = bnInlineToCore(b.content);
+      content = bnInlineToCore(Array.isArray(b.content) ? b.content : undefined);
     }
     return {
       id: String(b.id),
-      type: b.type,
+      type: b.type as TreeInputNode["type"],
       props: withoutDefaults(b.type, b.props ?? {}),
       content,
       children: b.children ? bnBlocksToTreeInput(b.children) : [],
@@ -272,7 +274,7 @@ const shadCNComponents = {
 
 function ClearFormattingButton() {
   const editor = useBlockNoteEditor();
-  const Components = useComponentsContext()!;
+  const Components = useComponentsContext() as Components;
   return (
     <Components.FormattingToolbar.Button
       label="Clear formatting"
@@ -287,15 +289,15 @@ function ClearFormattingButton() {
           code: true,
           textColor: "default",
           backgroundColor: "default",
-        } as any);
+        });
       }}
     />
   );
 }
 
 function MinimalAddBlockButton() {
-  const Components = useComponentsContext()!;
-  const editor = useBlockNoteEditor<any, any, any>();
+  const Components = useComponentsContext() as Components;
+  const editor = useBlockNoteEditor(schema);
   const suggestionMenu = useExtension(SuggestionMenu);
   const block = useExtensionState(SideMenuExtension, {
     editor,
@@ -328,8 +330,8 @@ function MinimalAddBlockButton() {
 }
 
 function MinimalDragHandleButton() {
-  const Components = useComponentsContext()!;
-  const editor = useBlockNoteEditor<any, any, any>();
+  const Components = useComponentsContext() as Components;
+  const editor = useBlockNoteEditor(schema);
   const sideMenu = useExtension(SideMenuExtension);
   const block = useExtensionState(SideMenuExtension, {
     editor,
@@ -448,6 +450,7 @@ export function BlockEditor({
     anchor: CommentAnchor;
   } | null>(null);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the editor is built once per doc; later blocks arrive through externalBlocksSignal.
   const initialBn = useMemo(() => coreBlocksToBn(initialBlocks), [docKey]);
 
   const editor = useCreateBlockNote(
@@ -468,12 +471,12 @@ export function BlockEditor({
     // Paste, drop and the slash menu turn the empty paragraph into the image, and BlockNote keeps the
     // paragraph's attrs: its textAlignment "left" would override the image's centred default.
     const updateBlock = editor.updateBlock.bind(editor);
-    editor.updateBlock = ((ref: any, update: any) => {
+    editor.updateBlock = (ref, update) => {
       const from = editor.getBlock(ref)?.type;
-      if (update?.type === "image" && from !== "image" && update.props?.textAlignment === undefined)
+      if (update.type === "image" && from !== "image" && update.props?.textAlignment === undefined)
         update = { ...update, props: { ...update.props, textAlignment: "center" } };
       return updateBlock(ref, update);
-    }) as typeof editor.updateBlock;
+    };
     return () => {
       editor.updateBlock = updateBlock;
     };
@@ -484,6 +487,7 @@ export function BlockEditor({
     () => setFootnoteNotes(collectFootnotes(editor.document)),
     [editor],
   );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: seq is the trigger: a remote change renumbers footnotes too.
   useEffect(refreshFootnotes, [refreshFootnotes, externalBlocksSignal?.seq]);
 
   const getSlashItems = useCallback(
@@ -493,6 +497,7 @@ export function BlockEditor({
   );
 
   // Sync external / remote OT state into BlockNote cleanly without triggering local diff emission
+  // biome-ignore lint/correctness/useExhaustiveDependencies: seq is the trigger; each bump carries the blocks to apply once.
   useEffect(() => {
     if (!externalBlocksSignal || externalBlocksSignal.seq === 0) return;
     suppressRef.current = true;
@@ -511,7 +516,7 @@ export function BlockEditor({
       const selText = editor.getSelectedText() || "";
       const fullText = Array.from(
         Array.isArray(block.content)
-          ? block.content.map((c: any) => (c.type === "text" ? c.text : "")).join("")
+          ? block.content.map((c) => (c.type === "text" ? c.text : "")).join("")
           : "",
       );
       const quote = selText.trim();
@@ -625,7 +630,7 @@ export function BlockEditor({
 
   const CustomToolbar = useCallback(() => {
     // biome-ignore lint/correctness/useHookAtTopLevel: CustomToolbar is a component, rendered by the toolbar.
-    const Components = useComponentsContext()!;
+    const Components = useComponentsContext() as Components;
     // biome-ignore lint/correctness/useHookAtTopLevel: same
     const blockId = useEditorState({
       editor,

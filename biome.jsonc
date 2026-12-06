@@ -8,17 +8,7 @@
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
   "linter": {
     "rules": {
-      "recommended": true,
-      // Warnings: findings in the existing code that need a person to decide.
-      // Fix them, then delete this block.
-      "correctness": { "useExhaustiveDependencies": "warn" },
-      "a11y": {
-        "noAutofocus": "warn",
-        "noStaticElementInteractions": "warn",
-        "useFocusableInteractive": "warn",
-        "useKeyWithClickEvents": "warn",
-        "useSemanticElements": "warn"
-      }
+      "preset": "recommended"
     }
   }
 }

@@ -101,7 +101,7 @@ function Harness() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(
+createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
     <Harness />
   </StrictMode>,

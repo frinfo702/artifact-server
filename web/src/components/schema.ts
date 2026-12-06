@@ -1,0 +1,38 @@
+import {
+  BlockNoteSchema,
+  defaultBlockSpecs,
+  defaultInlineContentSpecs,
+  defaultStyleSpecs,
+} from "@blocknote/core";
+import { Callout } from "./CalloutBlock";
+import { CodeBlock } from "./CodeBlock";
+import { Footnote, FootnoteRef } from "./Footnotes";
+import { ImageBlock } from "./ImageBlock";
+import { InlineMath } from "./InlineMath";
+import { ArtifactMention } from "./MentionInline";
+import { Kbd, Sub, Sup } from "./marks";
+import { NumberedListBlock } from "./NumberedList";
+import { ToggleBlock } from "./ToggleBlock";
+
+export const schema = BlockNoteSchema.create({
+  blockSpecs: {
+    ...defaultBlockSpecs,
+    callout: Callout(),
+    codeBlock: CodeBlock(),
+    toggleListItem: ToggleBlock(),
+    numberedListItem: NumberedListBlock(),
+    image: ImageBlock(),
+    footnote: Footnote(),
+  },
+  inlineContentSpecs: {
+    ...defaultInlineContentSpecs,
+    artifactMention: ArtifactMention,
+    math: InlineMath,
+    footnoteRef: FootnoteRef,
+  },
+  styleSpecs: { ...defaultStyleSpecs, kbd: Kbd, sub: Sub, sup: Sup },
+});
+
+export type Editor = typeof schema.BlockNoteEditor;
+export type BnBlock = typeof schema.Block;
+export type BnPartialBlock = typeof schema.PartialBlock;

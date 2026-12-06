@@ -38,7 +38,7 @@ export function blocksToTree(blocks: Iterable<Block>): BlockTreeNode[] {
   const roots: BlockTreeNode[] = [];
   for (const node of byId.values()) {
     if (node.parent_id !== null && byId.has(node.parent_id)) {
-      byId.get(node.parent_id)!.children.push(node);
+      byId.get(node.parent_id)?.children.push(node);
     } else {
       node.parent_id = null;
       roots.push(node);
@@ -133,7 +133,7 @@ export function assignSortKeys(
     out.push({
       id: n.id,
       parent_id: parentId,
-      sort_key: assigned[i]!,
+      sort_key: assigned[i] as string,
       type: n.type,
       props: cloneValue(n.props),
       content: cloneValue(n.content),

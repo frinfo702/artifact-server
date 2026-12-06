@@ -61,7 +61,7 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
   const [designData, setDesignData] = useState<DesignReadResult | null>(null);
 
   const [title, setTitle] = useState("");
-  const [rev, setRev] = useState(0);
+  const [, setRev] = useState(0);
   const [role, setRole] = useState<"owner" | ShareRole>("owner");
   const [share, setShare] = useState<ShareConfig>({ mode: "private", role: "view", token: null });
   const [blocks, setBlocks] = useState<Block[]>([]);
@@ -172,6 +172,7 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
   };
 
   // Initial load (REST for checkpoint / design / metadata, plus WS for live doc)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: guestName is read at connect time; typing it must not reconnect.
   useEffect(() => {
     let alive = true;
     setLoading(true);
@@ -186,7 +187,9 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
           .then((a) => alive && setMe(a))
           .catch(() => {});
       }
-      const data = shareToken ? await api.readShare(shareToken) : await api.read(id!, checkpoint);
+      const data = shareToken
+        ? await api.readShare(shareToken)
+        : await api.read(id as string, checkpoint);
       if (!alive) return;
 
       setArtifactId(data.artifact_id);
@@ -614,7 +617,7 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
               />
             </div>
           ) : (
-            <DesignViewer design={designData!} />
+            designData && <DesignViewer design={designData} />
           )}
         </div>
 

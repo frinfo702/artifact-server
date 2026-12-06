@@ -5,20 +5,23 @@ import {
   isTableContent,
   markdownToBlocks,
 } from "@artifact/core";
-import {
-  type BlockNoteEditor,
-  type BlockNoteEditorOptions,
-  createExtension,
-} from "@blocknote/core";
+import { type BlockNoteEditorOptions, createExtension } from "@blocknote/core";
 import { InputRule, inputRules } from "@tiptap/pm/inputrules";
 import { collectFootnotes } from "./Footnotes";
+import type { BnPartialBlock, Editor, schema } from "./schema";
 
 // Markdown typed or pasted into the editor goes through the same importer as a document upload
 // (packages/core/src/markdown.ts), so math and GFM alerts come out the same as on import.
 // BlockNote's own Markdown parser knows neither.
 
-type PasteHandler = NonNullable<BlockNoteEditorOptions<any, any, any>["pasteHandler"]>;
-type ToBn = (blocks: Block[]) => any[];
+type PasteHandler = NonNullable<
+  BlockNoteEditorOptions<
+    typeof schema.blockSchema,
+    typeof schema.inlineContentSchema,
+    typeof schema.styleSchema
+  >["pasteHandler"]
+>;
+type ToBn = (blocks: Block[]) => BnPartialBlock[];
 
 /** Renames pasted footnote labels the doc already uses (`1` → `1-2`), refs and notes together. */
 function renameTakenFootnotes(blocks: Block[], taken: Set<string>) {
@@ -45,7 +48,7 @@ function renameTakenFootnotes(blocks: Block[], taken: Set<string>) {
 }
 
 /** Paste Markdown at the selection through the core importer: the app's only Markdown paste path. */
-export function pasteMarkdown(editor: BlockNoteEditor<any, any, any>, md: string, toBn: ToBn) {
+export function pasteMarkdown(editor: Editor, md: string, toBn: ToBn) {
   const { blocks } = markdownToBlocks(md, { title: false });
   renameTakenFootnotes(blocks, new Set(collectFootnotes(editor.document).keys()));
   editor.pasteHTML(editor.blocksToFullHTML(toBn(blocks)), true);

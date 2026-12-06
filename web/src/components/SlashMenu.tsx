@@ -1,4 +1,3 @@
-import type { BlockNoteEditor } from "@blocknote/core";
 import { insertOrUpdateBlockForSlashMenu } from "@blocknote/core/extensions";
 import type { SuggestionMenuProps } from "@blocknote/react";
 import {
@@ -35,8 +34,8 @@ import {
 } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { nextFootnoteLabel } from "./Footnotes";
+import type { Editor } from "./schema";
 
-type Editor = BlockNoteEditor<any, any, any>;
 type Group = "Text" | "Lists" | "Alerts" | "Code & math" | "Media" | "Inline";
 
 interface Item {
@@ -278,7 +277,7 @@ function score(item: Item, q: string): number {
   if (name.includes(` ${q}`)) return 70;
   if (item.aliases.some((a) => a.toLowerCase().startsWith(q))) return 60;
   if (name.includes(q)) return 45;
-  if (item.md && item.md.toLowerCase().includes(q)) return 40;
+  if (item.md?.toLowerCase().includes(q)) return 40;
   // Characters of q in order inside the name.
   let at = 0;
   for (const ch of q) {
@@ -320,6 +319,7 @@ export function GroupedSlashMenu({
   onItemClick,
 }: SuggestionMenuProps<SlashItem>) {
   const menu = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: selectedIndex is the trigger; the selected row is found in the DOM.
   useEffect(() => {
     // The row's wrapper, so a group's first row brings its header into view too.
     menu.current
@@ -345,6 +345,8 @@ export function GroupedSlashMenu({
                 {s.header}
               </div>
             )}
+            {/* biome-ignore lint/a11y/useFocusableInteractive: focus stays in the editor, which drives the list by keyboard. */}
+            {/* biome-ignore lint/a11y/useKeyWithClickEvents: same; arrows and Enter go through the editor. */}
             <div
               id={`slash-opt-${i}`}
               role="option"

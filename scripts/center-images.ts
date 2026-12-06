@@ -28,7 +28,9 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
 
 type Doc = { rev: number; blocks: { id: string; type: string; props: Record<string, unknown> }[] };
 
-const docs = await api<{ artifact_id: string; title: string }[]>("/api/artifacts?kind=doc&limit=100000");
+const docs = await api<{ artifact_id: string; title: string }[]>(
+  "/api/artifacts?kind=doc&limit=100000",
+);
 let total = 0;
 for (const { artifact_id, title } of docs) {
   const doc = await api<Doc>(`/api/docs/${artifact_id}`);
@@ -41,7 +43,13 @@ for (const { artifact_id, title } of docs) {
   if (!APPLY) continue;
   await api(`/api/docs/${artifact_id}/edits`, {
     base_rev: doc.rev,
-    ops: ids.map((block_id) => ({ type: "block.set_props", block_id, patch: { textAlignment: null } })),
+    ops: ids.map((block_id) => ({
+      type: "block.set_props",
+      block_id,
+      patch: { textAlignment: null },
+    })),
   });
 }
-console.log(`${total} image(s) in ${docs.length} doc(s)${APPLY ? " centred" : "; pass --apply to centre them"}`);
+console.log(
+  `${total} image(s) in ${docs.length} doc(s)${APPLY ? " centred" : "; pass --apply to centre them"}`,
+);

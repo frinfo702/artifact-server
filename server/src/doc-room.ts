@@ -500,7 +500,7 @@ export class DocRoom extends DurableObject<Env> {
     let result!: ApplyResult;
 
     this.ctx.storage.transactionSync(() => {
-      let currentRev = this.getRev();
+      const currentRev = this.getRev();
       if (params.baseRev > currentRev) {
         result = {
           rev: currentRev,
@@ -1220,7 +1220,7 @@ export class DocRoom extends DurableObject<Env> {
           const idx = remaining.findIndex(
             (b) => b.parent_id === null || insertedIds.has(b.parent_id),
           );
-          const b = remaining.splice(idx >= 0 ? idx : 0, 1)[0];
+          const b = remaining.splice(Math.max(idx, 0), 1)[0];
           insertedIds.add(b.id);
           ops.push({ type: "block.insert", block: b });
         }

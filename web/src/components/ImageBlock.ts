@@ -107,7 +107,7 @@ function zoom(from: HTMLImageElement, alt: string, onClosed: () => void) {
   );
 }
 
-function readView(props: Record<string, any>): HTMLElement {
+function readView(props: Record<string, unknown>): HTMLElement {
   const src = String(props.url ?? "");
   const alt = String(props.caption || props.name || "");
   const href = safeHref(String(props.href ?? ""));
@@ -174,7 +174,7 @@ export function ImageBlock() {
   const render = spec.implementation.render;
   spec.implementation.render = function (...args) {
     const [block, editor] = args;
-    const props = block.props as Record<string, any>;
+    const props = block.props as Record<string, unknown>;
     if (!editor.isEditable && props.url) return { dom: readView(props) };
 
     const view = render.apply(this, args);

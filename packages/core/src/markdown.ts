@@ -222,9 +222,9 @@ function escapeText(s: string, inLink = false): string {
 
 /** Escape what would start a block (heading, list, quote, rule, definition) at the start of a line. */
 function escapeLineStart(s: string): string {
-  if (/^(#{1,6}(\s|$)|>|[-+*](\s|$)|([-_*])(\s*\4){2,}\s*$|\[[^\]]*\]:)/.test(s)) return "\\" + s;
+  if (/^(#{1,6}(\s|$)|>|[-+*](\s|$)|([-_*])(\s*\4){2,}\s*$|\[[^\]]*\]:)/.test(s)) return `\\${s}`;
   const ol = /^(\d{1,9})([.)])(\s|$)/.exec(s);
-  return ol ? ol[1] + "\\" + s.slice(ol[1].length) : s;
+  return ol ? `${ol[1]}\\${s.slice(ol[1].length)}` : s;
 }
 
 function codeSpan(s: string): string {
@@ -246,7 +246,7 @@ function renderInline(nodes: InlineNode[], html: boolean, inLink = false): strin
   const stack: Mark[] = [];
   const closeTo = (want: TextStyles) => {
     while (stack.some((m) => !want[m.key])) {
-      const m = stack.pop()!;
+      const m = stack.pop() as Mark;
       out += m.md && !html ? m.md : `</${m.tag}>`;
     }
   };
@@ -258,7 +258,7 @@ function renderInline(nodes: InlineNode[], html: boolean, inLink = false): strin
       out += ws(pending);
       pending = "";
       if (n.type === "link") {
-        if (out.endsWith("@") && !out.endsWith("\\@")) out = out.slice(0, -1) + "\\@"; // else it reads back as a mention
+        if (out.endsWith("@") && !out.endsWith("\\@")) out = `${out.slice(0, -1)}\\@`; // else it reads back as a mention
         out += `[${renderInline(n.content, html, true)}](${linkDest(n.href)})`;
       } else if (n.type === "artifactMention")
         out += `@[${escapeText(n.title ?? n.artifactId, true)}](${n.artifactId})`;
@@ -267,7 +267,7 @@ function renderInline(nodes: InlineNode[], html: boolean, inLink = false): strin
       continue;
     }
     const s = n.styles ?? {};
-    const [, lead, core, trail] = /^([ \t]*)([\s\S]*?)([ \t]*)$/.exec(n.text)!;
+    const [, lead, core, trail] = /^([ \t]*)([\s\S]*?)([ \t]*)$/.exec(n.text) ?? [];
     if (!core) {
       pending += n.text;
       continue;
@@ -386,7 +386,7 @@ function phrasing(
         // "costs $5 and $10" (pasted prose) stays text.
         const end = n.position?.end.offset;
         const raw = n.position ? ctx.src.slice(n.position.start.offset, end) : "";
-        if (/^\$[^$]/.test(raw) && (/^\$\s|\s\$$/.test(raw) || /\d/.test(ctx.src[end!] ?? "")))
+        if (/^\$[^$]/.test(raw) && (/^\$\s|\s\$$/.test(raw) || /\d/.test(ctx.src[end ?? -1] ?? "")))
           pushText(out, raw, eff());
         else out.push({ type: "math", latex: n.value });
         break;
@@ -400,7 +400,7 @@ function phrasing(
         if (tag === "br") pushText(out, "\n", eff());
         else if (tag && HTML_STYLES[tag]) {
           const k = HTML_STYLES[tag];
-          tags[k] = Math.max(0, (tags[k] ?? 0) + (m![1] ? -1 : 1));
+          tags[k] = Math.max(0, (tags[k] ?? 0) + (m?.[1] ? -1 : 1));
         } else if (!n.value.startsWith("<!--")) pushText(out, n.value, eff());
         break;
       }
@@ -464,7 +464,7 @@ export function inlineMarkdownToNodes(md: string): InlineNode[] {
     .split("\n")
     .forEach((line, i) => {
       if (i) pushText(out, "\n");
-      const lead = /^[ \t]*/.exec(line)![0];
+      const lead = /^[ \t]*/.exec(line)?.[0] ?? "";
       pushText(out, lead);
       const rest = line.slice(lead.length);
       if (!rest) return;
@@ -898,7 +898,7 @@ function renderSiblings(nodes: BlockTreeNode[]): string[] {
 }
 
 export function blocksToMarkdown(title: string, blocks: Iterable<Block>): string {
-  return [`# ${title}`, "", ...renderSiblings(blocksToTree(blocks))].join("\n").trimEnd() + "\n";
+  return `${[`# ${title}`, "", ...renderSiblings(blocksToTree(blocks))].join("\n").trimEnd()}\n`;
 }
 
 // ---------------------------------------------------------------------------

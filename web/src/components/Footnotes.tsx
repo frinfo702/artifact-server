@@ -1,6 +1,7 @@
 import { createReactBlockSpec, createReactInlineContentSpec } from "@blocknote/react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
+import type { BnBlock } from "./schema";
 
 // Footnotes: an inline footnoteRef (label) points at a footnote block (label + text).
 // Numbers follow the order of first reference, like GitHub. The editor recomputes them on change.
@@ -25,10 +26,12 @@ const subscribe = (l: () => void) => {
 };
 const useNotes = () => useSyncExternalStore(subscribe, () => notesByLabel);
 
+type Inline = { type: string; text?: string; content?: unknown; props?: Record<string, unknown> };
+
 const plain = (content: unknown): string =>
   Array.isArray(content)
-    ? content
-        .map((c: any) =>
+    ? (content as Inline[])
+        .map((c) =>
           c.type === "text"
             ? c.text
             : c.type === "link"
@@ -41,17 +44,18 @@ const plain = (content: unknown): string =>
     : "";
 
 /** Notes numbered by first reference, then notes nobody references yet. A reference without a note gets no number. */
-export function collectFootnotes(blocks: any[]): Map<string, NoteInfo> {
+export function collectFootnotes(blocks: BnBlock[]): Map<string, NoteInfo> {
   const order: string[] = [];
-  const notes = new Map<string, { text: string; blockId: string }>();
-  const walk = (bs: any[]) => {
+  type Note = { text: string; blockId: string };
+  const notes = new Map<string, Note>();
+  const walk = (bs: BnBlock[]) => {
     for (const b of bs) {
       if (b.type === "footnote")
         notes.set(String(b.props.label), { text: plain(b.content), blockId: b.id });
       const inline = Array.isArray(b.content)
         ? b.content
-        : (b.content?.rows ?? []).flatMap((r: any) =>
-            r.cells.flatMap((c: any) => (Array.isArray(c) ? c : (c.content ?? []))),
+        : (b.content?.rows ?? []).flatMap((r) =>
+            r.cells.flatMap((c) => (Array.isArray(c) ? c : (c.content ?? []))),
           );
       for (const c of inline)
         if (c.type === "footnoteRef" && !order.includes(c.props.label)) order.push(c.props.label);
@@ -66,7 +70,7 @@ export function collectFootnotes(blocks: any[]): Map<string, NoteInfo> {
   return new Map(
     numbered.map((label, i) => [
       label,
-      { n: i + 1, ...notes.get(label)!, referenced: order.includes(label) },
+      { n: i + 1, ...(notes.get(label) as Note), referenced: order.includes(label) },
     ]),
   );
 }
@@ -171,6 +175,7 @@ function Ref({ label }: { label: string }) {
     if (grace) timer.current = window.setTimeout(close, 120);
     else close();
   };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: hide and cardId only touch refs, setters and a label-fixed id.
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && hide(false);

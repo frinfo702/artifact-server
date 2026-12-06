@@ -72,12 +72,12 @@ export function generateKeyBetween(a: string | null, b: string | null): string {
       throw new Error(`Invalid order: "${a}" > "${b}"`);
     }
   }
-  if (a === null && b === null) return "a0";
   if (a === null) {
+    if (b === null) return "a0";
     // Before b: keep keys in clean 'a...' range when possible, else midpoint from ""
-    const first = DIGITS.indexOf(b![0]);
+    const first = DIGITS.indexOf(b[0]);
     if (first > 1) {
-      return DIGITS[Math.floor(first / 2)] + "0";
+      return `${DIGITS[Math.floor(first / 2)]}0`;
     }
     return midpoint("", b);
   }

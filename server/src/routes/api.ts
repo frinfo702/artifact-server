@@ -93,7 +93,7 @@ export function createApiRouter() {
   api.get("/share/:token/ws", async (c) => {
     const catalog = new D1CatalogStore(c.env.DB);
     const hit = await catalog.resolveShareToken(c.req.param("token"));
-    if (!hit || hit.kind !== "doc") return c.json({ error: "share link not found" }, 404);
+    if (hit?.kind !== "doc") return c.json({ error: "share link not found" }, 404);
 
     const guestName = c.req.query("name")?.trim() || "Guest";
     const guestId = c.req.query("client")?.trim() || `guest:${newId("g")}`;
@@ -111,7 +111,7 @@ export function createApiRouter() {
   api.post("/share/:token/ops", async (c) => {
     const catalog = new D1CatalogStore(c.env.DB);
     const hit = await catalog.resolveShareToken(c.req.param("token"));
-    if (!hit || hit.kind !== "doc") return c.json({ error: "share link not found" }, 404);
+    if (hit?.kind !== "doc") return c.json({ error: "share link not found" }, 404);
     if (hit.share_role !== "edit") {
       throw new ForbiddenError("this share link does not allow editing");
     }
@@ -136,7 +136,7 @@ export function createApiRouter() {
   api.post("/share/:token/comments", async (c) => {
     const catalog = new D1CatalogStore(c.env.DB);
     const hit = await catalog.resolveShareToken(c.req.param("token"));
-    if (!hit || hit.kind !== "doc") return c.json({ error: "share link not found" }, 404);
+    if (hit?.kind !== "doc") return c.json({ error: "share link not found" }, 404);
     if (hit.share_role === "view") {
       throw new ForbiddenError("this share link is view-only");
     }
@@ -156,7 +156,7 @@ export function createApiRouter() {
   api.post("/share/:token/comments/:cid/replies", async (c) => {
     const catalog = new D1CatalogStore(c.env.DB);
     const hit = await catalog.resolveShareToken(c.req.param("token"));
-    if (!hit || hit.kind !== "doc") return c.json({ error: "share link not found" }, 404);
+    if (hit?.kind !== "doc") return c.json({ error: "share link not found" }, 404);
     if (hit.share_role === "view") {
       throw new ForbiddenError("this share link is view-only");
     }
@@ -176,7 +176,7 @@ export function createApiRouter() {
   api.put("/share/:token/reactions", async (c) => {
     const catalog = new D1CatalogStore(c.env.DB);
     const hit = await catalog.resolveShareToken(c.req.param("token"));
-    if (!hit || hit.kind !== "doc") return c.json({ error: "share link not found" }, 404);
+    if (hit?.kind !== "doc") return c.json({ error: "share link not found" }, 404);
     if (hit.share_role === "view") {
       throw new ForbiddenError("this share link is view-only");
     }

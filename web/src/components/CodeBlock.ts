@@ -134,7 +134,7 @@ export function CodeBlock() {
     const lang = LANGUAGE_IDS.get(String(block.props.language)) ?? "text";
     const select = view.dom.querySelector("select");
     if (select && !select.value) select.value = lang;
-    const code = view.contentDOM!;
+    const code = view.contentDOM as HTMLElement;
     const button = copyButton(() => code.textContent ?? "");
     const ours: Node[] = [button];
 

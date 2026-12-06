@@ -770,7 +770,11 @@ function InlineBars(p: ViewProps) {
         const g = p.blockBoxes[b];
         if (!g) return null;
         return (
-          <div key={b} className="rx-inline" style={{ top: g.bottom + 2, left: g.left, maxWidth: p.cols.right - g.left }}>
+          <div
+            key={b}
+            className="rx-inline"
+            style={{ top: g.bottom + 2, left: g.left, maxWidth: p.cols.right - g.left }}
+          >
             <ReactionBar
               reactions={p.blockReactions[b]}
               me={p.me}

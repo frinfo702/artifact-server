@@ -509,7 +509,7 @@ describe("Artifact Server v2 E2E (Workers + DocRoom DO + D1 + R2)", () => {
     expect(cmtRes.status).toBe(200);
 
     // Connect WebSocket and send an op inserting 4 chars before offset 12
-    const wsUrl = BASE.replace("http://", "ws://") + `/api/docs/${docId}/ws`;
+    const wsUrl = `${BASE.replace("http://", "ws://")}/api/docs/${docId}/ws`;
     const ws = new WebSocket(wsUrl);
 
     const acked = await new Promise<number>((resolve, reject) => {
@@ -533,7 +533,7 @@ describe("Artifact Server v2 E2E (Workers + DocRoom DO + D1 + R2)", () => {
           );
         } else if (msg.type === "ack") {
           clearTimeout(timer);
-          resolve(msg.rev!);
+          resolve(msg.rev as number);
         }
       });
       ws.addEventListener("error", () => {
@@ -738,7 +738,7 @@ describe("Artifact Server v2 E2E (Workers + DocRoom DO + D1 + R2)", () => {
     const contentUrl = design.payload.content_url as string;
     expect(contentUrl.startsWith(CONTENT)).toBe(true);
 
-    const r = await fetch(contentUrl + "Main.dc.html");
+    const r = await fetch(`${contentUrl}Main.dc.html`);
     expect(r.status).toBe(200);
     expect(r.headers.get("content-security-policy")).toMatch(/^sandbox/);
     expect(await r.text()).toContain("Hello Design");

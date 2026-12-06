@@ -39,12 +39,12 @@ function MathEditor({
   // Closing by clicking away keeps the edit; Esc (cancelled) drops it.
   const latest = useRef(draft);
   latest.current = draft;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs only on unmount, to commit the last draft.
   useEffect(() => () => void (cancelled.current || onCommit(latest.current.trim())), []);
   const r = useTex(draft);
   return (
     <div className="artifact-math-editor">
       <textarea
-        autoFocus
         spellCheck={false}
         aria-label="TeX source"
         value={draft}
@@ -97,6 +97,7 @@ export const InlineMath = createReactInlineContentSpec(
           }}
         >
           <Popover.Trigger asChild>
+            {/* biome-ignore lint/a11y/useSemanticElements: an inline atom in editable text; a <button> would break the line and the caret. */}
             <span
               className="artifact-math"
               role="button"
