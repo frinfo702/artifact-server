@@ -34,6 +34,7 @@ import {
   useBlockNoteEditor,
   useComponentsContext,
   useCreateBlockNote,
+  useEditorState,
   useExtension,
   useExtensionState,
 } from "@blocknote/react";
@@ -44,6 +45,7 @@ import {
   type BlockContent,
   type CommentAnchor,
   type InlineNode,
+  type Reaction,
   type TableContent,
   type TreeInputNode,
   blocksToTree,
@@ -51,7 +53,14 @@ import {
   isTableContent,
   normalizeBlockProps,
 } from "@artifact/core";
-import { ChevronDown, Eraser, GripVertical, MessageSquarePlus, Plus } from "lucide-react";
+import {
+  ChevronDown,
+  Eraser,
+  GripVertical,
+  MessageSquarePlus,
+  Plus,
+  SmilePlus,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import type { PeerPresence } from "../sync-client";
@@ -62,6 +71,7 @@ import { ImageBlock } from "./ImageBlock";
 import { InlineMath } from "./InlineMath";
 import { MarkdownInputRules, markdownPasteHandler, pasteMarkdown } from "./MarkdownInput";
 import { NumberedListBlock } from "./NumberedList";
+import { ReactionMenu } from "./Reactions";
 import { Kbd, Sub, Sup } from "./marks";
 import { GroupedSlashMenu, slashItems } from "./SlashMenu";
 import { ToggleBlock } from "./ToggleBlock";
@@ -403,6 +413,11 @@ export interface BlockEditorProps {
   onTreeChange: (tree: TreeInputNode[]) => void;
   onCursorBlockChange: (blockId: string | null) => void;
   onRequestComment: (anchor: CommentAnchor) => void;
+  /** Block reactions, the viewer's actor id, and how to toggle one: the selection toolbar's
+   *  reaction button shows only when onReactBlock is given. */
+  blockReactions?: Record<string, Reaction[]>;
+  reactorId?: string;
+  onReactBlock?: (blockId: string, emoji: string) => void;
   externalBlocksSignal?: { seq: number; blocks: CoreBlock[] };
 }
 
@@ -416,8 +431,15 @@ export function BlockEditor({
   onTreeChange,
   onCursorBlockChange,
   onRequestComment,
+  blockReactions = {},
+  reactorId = "",
+  onReactBlock,
   externalBlocksSignal,
 }: BlockEditorProps) {
+  // The toolbar reads these through a ref: they change on every parent render, and a new toolbar
+  // component would remount it and close whatever it has open (the reaction picker, the link box).
+  const live = useRef({ onRequestComment, blockReactions, reactorId, onReactBlock });
+  live.current = { onRequestComment, blockReactions, reactorId, onReactBlock };
   const suppressRef = useRef(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const [guestBubble, setGuestBubble] = useState<{
@@ -574,9 +596,30 @@ export function BlockEditor({
     return rules.join("\n");
   }, [peers, highlightedBlockId]);
 
+  // The picker's search box takes the document selection when it gets focus, so the selected
+  // text would lose its highlight. Paint it as a highlight until the editor has focus again or
+  // the toolbar closes.
+  const releaseSelection = useCallback(() => {
+    CSS.highlights?.delete("kept-selection");
+  }, []);
+  const keepSelection = useCallback(() => {
+    const sel = getSelection();
+    if (!sel?.rangeCount || sel.isCollapsed || !CSS.highlights) return;
+    CSS.highlights.set("kept-selection", new Highlight(sel.getRangeAt(0).cloneRange()));
+    editor.domElement?.addEventListener("focus", releaseSelection, { once: true });
+  }, [editor, releaseSelection]);
+
   const CustomToolbar = useCallback(() => {
     // biome-ignore lint/correctness/useHookAtTopLevel: CustomToolbar is a component, rendered by the toolbar.
     const Components = useComponentsContext()!;
+    // biome-ignore lint/correctness/useHookAtTopLevel: same
+    const blockId = useEditorState({
+      editor,
+      selector: ({ editor }) => editor.getTextCursorPosition().block.id,
+    });
+    const { blockReactions, reactorId, onReactBlock } = live.current;
+    // biome-ignore lint/correctness/useHookAtTopLevel: same
+    useEffect(() => releaseSelection, []);
     return (
       <FormattingToolbar>
         {canComment && (
@@ -590,9 +633,30 @@ export function BlockEditor({
                 if (!anchor) return;
                 // The comment box takes focus; the toolbar would otherwise hover over it.
                 editor.getExtension(FormattingToolbarExtension)?.store.setState(false);
-                onRequestComment(anchor);
+                live.current.onRequestComment(anchor);
               }}
             />
+            {onReactBlock && (
+              <ReactionMenu
+                reactions={blockReactions[blockId] ?? []}
+                me={reactorId}
+                hover={false}
+                onOpen={keepSelection}
+                onPick={(emoji) => {
+                  onReactBlock(blockId, emoji);
+                  editor.getExtension(FormattingToolbarExtension)?.store.setState(false);
+                  editor.focus();
+                }}
+                trigger={(t) => (
+                  <Components.FormattingToolbar.Button
+                    {...t}
+                    label="Add reaction"
+                    mainTooltip="Add reaction"
+                    icon={<SmilePlus className="size-3.5" strokeWidth={1.6} />}
+                  />
+                )}
+              />
+            )}
             <span className="artifact-toolbar-sep" aria-hidden="true" />
           </>
         )}
@@ -609,7 +673,15 @@ export function BlockEditor({
         <CreateLinkButton key="createLinkButton" />
       </FormattingToolbar>
     );
-  }, [canComment, editor, extractCurrentAnchor, onRequestComment]);
+  }, [canComment, editor, extractCurrentAnchor, keepSelection, releaseSelection]);
+  const ToolbarHost = useCallback(
+    () => (
+      <div className="artifact-floating-toolbar-wrap">
+        <CustomToolbar />
+      </div>
+    ),
+    [CustomToolbar],
+  );
 
   const getMentionItems = useCallback(
     async (query: string) => {
@@ -696,13 +768,7 @@ export function BlockEditor({
             />
           )}
           <div className="artifact-toolbar-host">
-            <FormattingToolbarController
-              formattingToolbar={() => (
-                <div className="artifact-floating-toolbar-wrap">
-                  <CustomToolbar />
-                </div>
-              )}
-            />
+            <FormattingToolbarController formattingToolbar={ToolbarHost} />
           </div>
           <SuggestionMenuController triggerCharacter="@" getItems={getMentionItems} />
           {editable && (

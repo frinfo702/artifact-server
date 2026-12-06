@@ -66,7 +66,10 @@ Always pass `base_rev`. If someone changed a block since that rev:
 People leave comments anchored to blocks. To work through review feedback:
 
 1. `list_comments(artifact_id, status: "open")`
-2. For each thread, read the anchored block, make the change, then `reply_comment` saying what you did and `resolve_comment`. If you disagree or need input, reply without resolving - resolving hides the thread from the author.
+2. When you pick up a thread, `react(artifact_id, "comment", <cmt id>, "👀")` so its author sees you are on it.
+3. Read the anchored block, make the change, then `reply_comment` saying what you did and `resolve_comment`. If you disagree or need input, reply without resolving - resolving hides the thread from the author.
+
+Reactions are emoji on a block, a comment (`cmt_` id) or a reply (`rep_` id); `on: false` removes yours. `list_comments` shows them on every message, and `read_doc(include: ["reactions"])` gives the ones on blocks: 👍 and 👎 there are cheap signals of what readers agree with or want changed. To acknowledge a reply without anything to add, react instead of writing "OK".
 
 Use `add_comment(artifact_id, block_id, quote?, body)` to raise a question about the text instead of silently changing something you are unsure of.
 

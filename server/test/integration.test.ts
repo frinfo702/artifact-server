@@ -612,6 +612,112 @@ describe("Artifact Server v2 E2E (Workers + DocRoom DO + D1 + R2)", () => {
     expect((await fetch(`${BASE}/api/share/${token}`)).status).toBe(404);
   });
 
+  describe("emoji reactions", () => {
+    type Rx = { emoji: string; actors: { id: string }[] }[];
+    const json = async (r: Response) => (await r.json()) as { reactions: Rx & Record<string, Rx> };
+
+    /** A fresh doc with one block, and a PUT to its reactions as the owner. */
+    async function setup() {
+      const created = await mcp("create_doc", {
+        title: "Reactions",
+        markdown: "# Reactions\n\nBody\n",
+      });
+      const docId = created.payload.artifact_id as string;
+      const blockId = created.payload.blocks[0].id as string;
+      const put = (body: Record<string, unknown>) =>
+        req(`/api/docs/${docId}/reactions`, { method: "PUT", body: JSON.stringify(body) });
+      return { docId, blockId, rev: created.payload.rev as number, put };
+    }
+
+    it("counts one per actor on a block, and off removes only the caller's own", async () => {
+      const { docId, blockId, put } = await setup();
+      const thumbs = { target_type: "block", target_id: blockId, emoji: "👍" };
+      expect((await put({ ...thumbs, on: true })).status).toBe(200);
+      const again = await json(await put({ ...thumbs, on: true }));
+      expect(again.reactions[0].actors).toHaveLength(1);
+
+      const agent = await mcp("react", { artifact_id: docId, ...thumbs });
+      expect(agent.payload.reactions).toEqual([
+        {
+          emoji: "👍",
+          actors: [
+            expect.objectContaining({ id: "agent:token" }),
+            expect.objectContaining({ id: "agent:claude", name: "Claude" }),
+          ],
+        },
+      ]);
+
+      const off = await json(await put({ ...thumbs, on: false }));
+      expect(off.reactions[0].actors.map((a) => a.id)).toEqual(["agent:claude"]);
+    });
+
+    it("reacts to comments and replies, with flags and keycaps as emoji", async () => {
+      const { docId, blockId, put } = await setup();
+      const thread = await mcp("add_comment", { artifact_id: docId, block_id: blockId, body: "?" });
+      const cid = thread.payload.id as string;
+      const reply = await mcp("reply_comment", { artifact_id: docId, comment_id: cid, body: "ok" });
+      await put({ target_type: "comment", target_id: cid, emoji: "🇯🇵" });
+      await put({ target_type: "reply", target_id: reply.payload.id, emoji: "1️⃣" });
+
+      const threads = (await mcp("list_comments", { artifact_id: docId })).payload;
+      expect(threads[0].reactions[0].emoji).toBe("🇯🇵");
+      expect(threads[0].replies[0].reactions[0].emoji).toBe("1️⃣");
+    });
+
+    it("reads block reactions narrowed to the read range, without bumping rev", async () => {
+      const { docId, blockId, rev, put } = await setup();
+      await put({ target_type: "block", target_id: blockId, emoji: "👍" });
+      const read = await mcp("read_doc", {
+        artifact_id: docId,
+        include: ["reactions"],
+        from_block_id: blockId,
+      });
+      expect(Object.keys(read.payload.reactions)).toEqual([blockId]);
+      expect(read.payload.rev).toBe(rev);
+    });
+
+    it("rejects bad input and missing targets", async () => {
+      const { blockId, put } = await setup();
+      const bad = (body: Record<string, unknown>) => put(body).then((r) => r.status);
+      expect(await bad({ target_type: "block", target_id: blockId, emoji: "ok" })).toBe(400);
+      expect(await bad({ target_type: "page", target_id: blockId, emoji: "👍" })).toBe(400);
+      expect(await bad({ target_type: "reply", target_id: "rep_nope", emoji: "👍" })).toBe(404);
+    });
+
+    it("caps a target at 20 kinds, but one already there can still be added", async () => {
+      const { blockId, put } = await setup();
+      const add = (emoji: string) => put({ target_type: "block", target_id: blockId, emoji });
+      for (const emoji of ["👍", ..."😀😃😄😁😆😅🤣😂🙂🙃🫠😉😊😇🥰😍🤩😘😗"]) await add(emoji);
+      expect((await add("🚀")).status).toBe(409);
+      expect((await add("👍")).status).toBe(200);
+    });
+
+    it("lets comment-role share links react as guest:<name>, and not view-only ones", async () => {
+      const { docId, blockId, put } = await setup();
+      await put({ target_type: "block", target_id: blockId, emoji: "👍" });
+      const token = (await mcp("set_share", { artifact_id: docId, mode: "link", role: "view" }))
+        .payload.token;
+      const guest = (actor_name: string, emoji: string) =>
+        fetch(`${BASE}/api/share/${token}/reactions`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ target_type: "block", target_id: blockId, emoji, actor_name }),
+        });
+      expect((await guest("Alice", "👀")).status).toBe(403);
+
+      await mcp("set_share", { artifact_id: docId, mode: "link", role: "comment" });
+      expect((await json(await guest("Alice", "👀"))).reactions[1].actors[0].id).toBe(
+        "guest:Alice",
+      );
+      // A blank name falls back to the same id the page uses.
+      expect((await json(await guest("  ", "🎉"))).reactions[2].actors[0].id).toBe(
+        "guest:commenter",
+      );
+      const shared = await json(await fetch(`${BASE}/api/share/${token}`));
+      expect(shared.reactions[blockId]).toHaveLength(3);
+    });
+  });
+
   it("serves kind='design' artboards on sandboxed CONTENT_ORIGIN", async () => {
     const design = await mcp("publish_design", {
       title: "Poster",

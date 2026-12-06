@@ -9,9 +9,12 @@ import {
   type CommentThread,
   type DocState,
   type Op,
+  type Reaction,
+  type ReactionTarget,
   type ShareMode,
   type ShareRole,
   IDLE_CHECKPOINT_MS,
+  MAX_REACTION_KINDS,
   OP_LOG_RETENTION_MS,
   applyBatch,
   applyOp,
@@ -139,6 +142,15 @@ export class DocRoom extends DurableObject<Env> {
         author_json TEXT NOT NULL,
         created_at TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS reactions (
+        target_type TEXT NOT NULL,
+        target_id TEXT NOT NULL,
+        emoji TEXT NOT NULL,
+        actor_id TEXT NOT NULL,
+        actor_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (target_type, target_id, emoji, actor_id)
+      );
       CREATE TABLE IF NOT EXISTS focus (
         key TEXT PRIMARY KEY,
         actor_json TEXT NOT NULL,
@@ -219,6 +231,42 @@ export class DocRoom extends DurableObject<Env> {
     }
   }
 
+  /** Reactions of the given kinds, by target id. Emoji in the order each first arrived, actors in theirs. */
+  private loadReactions(types: ReactionTarget[], targetId?: string): Map<string, Reaction[]> {
+    const rows = this.sql
+      .exec(
+        `SELECT target_id, emoji, actor_json FROM reactions WHERE target_type IN (${types.map(() => "?").join(",")})` +
+          (targetId ? " AND target_id = ?" : "") +
+          " ORDER BY created_at, rowid",
+        ...types,
+        ...(targetId ? [targetId] : []),
+      )
+      .toArray() as { target_id: string; emoji: string; actor_json: string }[];
+    const byTarget = new Map<string, Reaction[]>();
+    for (const r of rows) {
+      const list = byTarget.get(r.target_id) ?? [];
+      let hit = list.find((x) => x.emoji === r.emoji);
+      if (!hit) {
+        hit = { emoji: r.emoji, actors: [] };
+        list.push(hit);
+      }
+      hit.actors.push(JSON.parse(r.actor_json));
+      byTarget.set(r.target_id, list);
+    }
+    return byTarget;
+  }
+
+  /** Reactions on the given blocks; those on deleted blocks stay stored but are not shown. */
+  private blockReactions(blockIds: Iterable<string>): Record<string, Reaction[]> {
+    const all = this.loadReactions(["block"]);
+    const out: Record<string, Reaction[]> = {};
+    for (const id of blockIds) {
+      const r = all.get(id);
+      if (r) out[id] = r;
+    }
+    return out;
+  }
+
   private loadComments(): CommentThread[] {
     const rows = this.sql
       .exec(
@@ -244,6 +292,7 @@ export class DocRoom extends DurableObject<Env> {
       author_json: string;
       created_at: string;
     }[];
+    const reactions = this.loadReactions(["comment", "reply"]);
     const byComment = new Map<string, CommentReply[]>();
     for (const r of repliesRows) {
       const list = byComment.get(r.comment_id) ?? [];
@@ -253,6 +302,7 @@ export class DocRoom extends DurableObject<Env> {
         body: r.body,
         author: JSON.parse(r.author_json),
         created_at: r.created_at,
+        reactions: reactions.get(r.id) ?? [],
       });
       byComment.set(r.comment_id, list);
     }
@@ -265,6 +315,7 @@ export class DocRoom extends DurableObject<Env> {
       created_at: c.created_at,
       updated_at: c.updated_at,
       replies: byComment.get(c.id) ?? [],
+      reactions: reactions.get(c.id) ?? [],
     }));
   }
 
@@ -872,6 +923,7 @@ export class DocRoom extends DurableObject<Env> {
           title: state.title,
           blocks: orderedBlocks(Object.values(state.blocks)),
           comments: this.loadComments(),
+          reactions: this.blockReactions(Object.keys(state.blocks)),
           checkpoints: this.listCheckpointsMeta(),
           peers: this.getPeers(),
           role,
@@ -969,6 +1021,9 @@ export class DocRoom extends DurableObject<Env> {
       const include = (url.searchParams.get("include") ?? "").split(",");
       if (include.includes("comments")) payload.comments = this.loadComments();
       if (include.includes("checkpoints")) payload.checkpoints = this.listCheckpointsMeta();
+      // Always today's reactions, also on a checkpoint's blocks: their history is not kept.
+      if (include.includes("reactions"))
+        payload.reactions = this.blockReactions(blocks.map((b) => b.id));
 
       const sinceRaw = url.searchParams.get("since_rev");
       if (sinceRaw !== null) {
@@ -1237,6 +1292,7 @@ export class DocRoom extends DurableObject<Env> {
         created_at: nowIso,
         updated_at: nowIso,
         replies: [],
+        reactions: [],
       };
       this.broadcast({ type: "comment_added", comment: thread });
       return Response.json(thread);
@@ -1263,6 +1319,7 @@ export class DocRoom extends DurableObject<Env> {
         body: body.body,
         author: body.actor,
         created_at: nowIso,
+        reactions: [],
       };
       this.broadcast({ type: "comment_replied", comment_id: cid, reply });
       return Response.json(reply);
@@ -1282,6 +1339,64 @@ export class DocRoom extends DurableObject<Env> {
       );
       this.broadcast({ type: "comment_resolved", comment_id: cid, status });
       return Response.json({ id: cid, status });
+    }
+
+    if (path === "/reactions" && request.method === "PUT") {
+      // Validated by doc-service react(): emoji and target_type are well-formed here.
+      const body = (await request.json()) as {
+        target_type: ReactionTarget;
+        target_id: string;
+        emoji: string;
+        on: boolean;
+        actor: Actor;
+      };
+      const { target_type: type, target_id: id, emoji, actor } = body;
+      const table = { block: "blocks", comment: "comments", reply: "comment_replies" }[type];
+      // One request at a time per room: nothing can land between the limit check and the write.
+      const result = this.ctx.storage.transactionSync((): Response | Reaction[] => {
+        if (!this.sql.exec(`SELECT 1 FROM ${table} WHERE id = ?1`, id).toArray().length) {
+          return Response.json({ error: `no ${type} ${id}` }, { status: 404 });
+        }
+        if (body.on) {
+          const kinds = this.sql
+            .exec(
+              `SELECT DISTINCT emoji FROM reactions WHERE target_type = ?1 AND target_id = ?2`,
+              type,
+              id,
+            )
+            .toArray()
+            .map((r) => r.emoji);
+          if (!kinds.includes(emoji) && kinds.length >= MAX_REACTION_KINDS) {
+            return Response.json(
+              { error: `a ${type} takes at most ${MAX_REACTION_KINDS} kinds of emoji` },
+              { status: 409 },
+            );
+          }
+          this.sql.exec(
+            `INSERT OR IGNORE INTO reactions (target_type, target_id, emoji, actor_id, actor_json, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)`,
+            type,
+            id,
+            emoji,
+            actor.id,
+            JSON.stringify(actor),
+            new Date().toISOString(),
+          );
+        } else {
+          this.sql.exec(
+            `DELETE FROM reactions WHERE target_type = ?1 AND target_id = ?2 AND emoji = ?3 AND actor_id = ?4`,
+            type,
+            id,
+            emoji,
+            actor.id,
+          );
+        }
+        return this.loadReactions([type], id).get(id) ?? [];
+      });
+      if (result instanceof Response) return result;
+      // The whole list, not a diff: a client that missed an event or raced another still ends up right.
+      const changed = { target_type: type, target_id: id, reactions: result };
+      this.broadcast({ type: "reactions_changed", ...changed });
+      return Response.json(changed);
     }
 
     if (path === "/share" && request.method === "POST") {

@@ -244,6 +244,8 @@ func run(args []string, stdout io.Writer) error {
 		return cmdCommentReply(client, rest, stdout)
 	case "comment-resolve":
 		return cmdCommentResolve(client, rest, stdout)
+	case "react":
+		return cmdReact(client, rest, stdout)
 	case "share":
 		return cmdShare(client, rest, stdout)
 	case "design-publish":
@@ -281,6 +283,7 @@ Usage:
   artifact comment-add <id> --block <blk_id> [--quote <text>] -m <body>
   artifact comment-reply <id> <comment_id> -m <body>
   artifact comment-resolve <id> <comment_id> [--reopen]
+  artifact react <id> --block|--comment|--reply <target_id> <emoji> [--off]
   artifact share <id> [--view|--comment|--edit|--off] [--rotate]
   artifact design-publish --title <title> [--id <art_id>] [--base <ver>] <files...>
 
@@ -814,11 +817,14 @@ func cmdComments(c *Client, args []string, stdout io.Writer) error {
 		Author struct {
 			Name string `json:"name"`
 		} `json:"author"`
-		Replies []struct {
+		Reactions []reaction `json:"reactions"`
+		Replies   []struct {
+			ID     string `json:"id"`
 			Body   string `json:"body"`
 			Author struct {
 				Name string `json:"name"`
 			} `json:"author"`
+			Reactions []reaction `json:"reactions"`
 		} `json:"replies"`
 	}
 	if err := json.Unmarshal(raw, &threads); err != nil {
@@ -826,8 +832,14 @@ func cmdComments(c *Client, args []string, stdout io.Writer) error {
 	}
 	for _, t := range threads {
 		fmt.Fprintf(stdout, "%s [%s] block=%s (%s): %s\n", t.ID, t.Status, t.Anchor.BlockID, t.Author.Name, t.Body)
+		if len(t.Reactions) > 0 {
+			fmt.Fprintf(stdout, "     %s\n", reactionsLine(t.Reactions))
+		}
 		for _, r := range t.Replies {
-			fmt.Fprintf(stdout, "  └─ %s: %s\n", r.Author.Name, r.Body)
+			fmt.Fprintf(stdout, "  └─ %s %s: %s\n", r.ID, r.Author.Name, r.Body)
+			if len(r.Reactions) > 0 {
+				fmt.Fprintf(stdout, "     %s\n", reactionsLine(r.Reactions))
+			}
 		}
 	}
 	return nil
@@ -906,6 +918,65 @@ func cmdCommentResolve(c *Client, args []string, stdout io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(stdout, "%s -> %s\n", fs.Arg(1), status)
+	return nil
+}
+
+type reaction struct {
+	Emoji  string `json:"emoji"`
+	Actors []struct {
+		Name string `json:"name"`
+	} `json:"actors"`
+}
+
+// reactionsLine reads as "👍 3  👀 1".
+func reactionsLine(rs []reaction) string {
+	parts := make([]string, len(rs))
+	for i, r := range rs {
+		parts[i] = fmt.Sprintf("%s %d", r.Emoji, len(r.Actors))
+	}
+	return strings.Join(parts, "  ")
+}
+
+func cmdReact(c *Client, args []string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("react", flag.ContinueOnError)
+	block := fs.String("block", "", "block id")
+	comment := fs.String("comment", "", "comment (thread) id")
+	reply := fs.String("reply", "", "reply id")
+	off := fs.Bool("off", false, "remove your reaction")
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	var targetType, targetID string
+	given := 0
+	for t, id := range map[string]string{"block": *block, "comment": *comment, "reply": *reply} {
+		if id != "" {
+			targetType, targetID = t, id
+			given++
+		}
+	}
+	if fs.NArg() < 2 || given != 1 {
+		return errors.New("usage: artifact react <id> --block|--comment|--reply <target_id> <emoji> [--off]")
+	}
+	raw, err := c.do(http.MethodPut, "/docs/"+url.PathEscape(fs.Arg(0))+"/reactions", map[string]any{
+		"target_type": targetType,
+		"target_id":   targetID,
+		"emoji":       fs.Arg(1),
+		"on":          !*off,
+	})
+	if err != nil {
+		return err
+	}
+	var res struct {
+		Reactions []reaction `json:"reactions"`
+	}
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return err
+	}
+	if len(res.Reactions) == 0 {
+		fmt.Fprintln(stdout, "(none)")
+		return nil
+	}
+	fmt.Fprintln(stdout, reactionsLine(res.Reactions))
 	return nil
 }
 

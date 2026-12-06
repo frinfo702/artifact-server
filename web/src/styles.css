@@ -62,6 +62,8 @@ body {
 }
 
 ::selection { background: #e3ecfa; }
+/* The selection, kept visible while focus is in a popover opened from the selection toolbar. */
+::highlight(kept-selection) { background-color: #e3ecfa; }
 
 /* BlockNote editorial tuning */
 .bn-container[data-color-scheme] {
@@ -409,9 +411,9 @@ body {
   margin: 0 2px;
   flex-shrink: 0;
 }
-.artifact-floating-toolbar-wrap button,
-.artifact-floating-toolbar-wrap [data-slot="button"],
-.artifact-floating-toolbar-wrap [data-slot="toggle"],
+.artifact-floating-toolbar-wrap button:not(.tray *),
+.artifact-floating-toolbar-wrap [data-slot="button"]:not(.tray *),
+.artifact-floating-toolbar-wrap [data-slot="toggle"]:not(.tray *),
 .bn-shadcn .bn-link-toolbar button,
 .bn-shadcn .bn-link-toolbar [data-slot="button"] {
   height: 24px !important;
@@ -430,19 +432,19 @@ body {
     color 120ms ease,
     transform 120ms var(--ease-out);
 }
-.artifact-floating-toolbar-wrap button:active,
-.artifact-floating-toolbar-wrap [data-slot="toggle"]:active,
+.artifact-floating-toolbar-wrap button:not(.tray *):active,
+.artifact-floating-toolbar-wrap [data-slot="toggle"]:not(.tray *):active,
 .bn-shadcn .bn-link-toolbar button:active {
   transform: scale(0.96);
 }
-.artifact-floating-toolbar-wrap button[data-state="on"],
-.artifact-floating-toolbar-wrap [data-slot="toggle"][data-state="on"],
-.artifact-floating-toolbar-wrap button[data-selected="true"],
-.artifact-floating-toolbar-wrap button[aria-pressed="true"] {
+.artifact-floating-toolbar-wrap button:not(.tray *)[data-state="on"],
+.artifact-floating-toolbar-wrap [data-slot="toggle"]:not(.tray *)[data-state="on"],
+.artifact-floating-toolbar-wrap button:not(.tray *)[data-selected="true"],
+.artifact-floating-toolbar-wrap button:not(.tray *)[aria-pressed="true"] {
   background: rgba(0, 0, 0, 0.075) !important;
   color: #111111 !important;
 }
-.artifact-floating-toolbar-wrap [role="combobox"] {
+.artifact-floating-toolbar-wrap [role="combobox"]:not(.tray *) {
   height: 24px !important;
   min-height: 24px !important;
   padding: 0 6px !important;
@@ -457,22 +459,22 @@ body {
   color: rgba(17, 17, 17, 0.78) !important;
   width: auto !important;
 }
-.artifact-floating-toolbar-wrap [role="combobox"] svg {
+.artifact-floating-toolbar-wrap [role="combobox"]:not(.tray *) svg {
   width: 12px !important;
   height: 12px !important;
   opacity: 0.55;
 }
-.artifact-floating-toolbar-wrap svg,
+.artifact-floating-toolbar-wrap svg:not(.tray *),
 .bn-shadcn .bn-link-toolbar svg {
   width: 13.5px !important;
   height: 13.5px !important;
   flex-shrink: 0;
 }
 @media (hover: hover) and (pointer: fine) {
-  .artifact-floating-toolbar-wrap button:hover,
-  .artifact-floating-toolbar-wrap [data-slot="button"]:hover,
-  .artifact-floating-toolbar-wrap [data-slot="toggle"]:hover,
-  .artifact-floating-toolbar-wrap [role="combobox"]:hover,
+  .artifact-floating-toolbar-wrap button:not(.tray *):hover,
+  .artifact-floating-toolbar-wrap [data-slot="button"]:not(.tray *):hover,
+  .artifact-floating-toolbar-wrap [data-slot="toggle"]:not(.tray *):hover,
+  .artifact-floating-toolbar-wrap [role="combobox"]:not(.tray *):hover,
   .bn-shadcn .bn-link-toolbar button:hover {
     background: rgba(0, 0, 0, 0.05) !important;
     color: #111111 !important;
@@ -1094,3 +1096,182 @@ body {
 @supports not selector(::-webkit-scrollbar) {
   .doc-scroll, html:has(.list-column) { scrollbar-width: thin; scrollbar-color: var(--border) var(--bg); }
 }
+
+/* ---------- Emoji reactions (components/Reactions.tsx) ---------- */
+:root { --rx-accent: #2563eb; }
+
+/* An empty bar takes no room: its trigger floats at the message's top right until there is a reaction. */
+.rx-host { position: relative; }
+.rx-host > .rx-slot:has(> .rx-bar:not([data-has])) { position: absolute; top: -4px; right: var(--rx-right, -4px); margin: 0; padding: 0; }
+.rx-host > .rx-slot:empty { display: none; }
+
+/* ---- Bar and chips ---- */
+.rx-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 26px; }
+.rx-chip {
+  display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;
+  height: 26px; padding: 0 9px 0 7px;
+  border-radius: 999px; border: 1px solid rgba(0, 0, 0, 0.08);
+  background: #f6f6f4; color: rgba(0, 0, 0, 0.6);
+  font: 500 12px/1 var(--sans); font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition-property: transform, opacity, background-color, border-color, color;
+  transition-duration: 120ms, 160ms, 150ms, 150ms, 150ms;
+  transition-timing-function: var(--ease-out), ease-out, ease-out, ease-out, ease-out;
+  @starting-style { transform: scale(0.9); opacity: 0; }
+}
+.rx-chip:active:not([aria-disabled]) { transform: scale(0.94); }
+.rx-chip[aria-disabled] { cursor: default; }
+.rx-chip[data-mine] { background: #eef3fe; border-color: rgba(37, 99, 235, 0.28); color: var(--rx-accent); }
+.rx-chip:focus-visible, .rx-trigger:focus-visible { outline: 2px solid rgba(37, 99, 235, 0.5); outline-offset: 1px; }
+@media (hover: hover) and (pointer: fine) {
+  .rx-chip:not([aria-disabled]):hover { border-color: rgba(0, 0, 0, 0.16); }
+  .rx-chip[data-mine]:hover { border-color: rgba(37, 99, 235, 0.45); }
+}
+.rx-emoji { font-size: 14px; line-height: 1; }
+
+/* Odometer count */
+.rx-roll { display: inline-flex; }
+.rx-roll-digit { display: inline-block; height: 1.2em; line-height: 1.2em; overflow: hidden; }
+.rx-roll-col { display: flex; flex-direction: column; transition: transform 240ms var(--ease-out); }
+.rx-roll-col > span { height: 1.2em; }
+
+/* ---- Trigger ---- */
+.rx-menu { display: contents; }
+.rx-trigger {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 30px; height: 26px; border-radius: 999px;
+  border: 1px solid transparent; background: transparent; color: rgba(0, 0, 0, 0.38);
+  cursor: pointer;
+  transition: transform 120ms var(--ease-out), opacity 150ms ease-out, background-color 150ms ease-out, color 150ms ease-out;
+}
+.rx-trigger:active { transform: scale(0.94); }
+[data-open] > .rx-trigger { background: #f0f0ed; color: rgba(0, 0, 0, 0.7); }
+@media (hover: hover) and (pointer: fine) {
+  .rx-trigger:hover { background: #f0f0ed; color: rgba(0, 0, 0, 0.7); }
+  /* With no reactions yet, the trigger waits for its block or message to be hovered. */
+  .rx-bar:not([data-has]) .rx-trigger { opacity: 0; }
+  .rx-host:hover > .rx-slot > .rx-bar:not([data-has]) .rx-trigger,
+  .rx-gutter .rx-bar .rx-trigger, /* only rendered while its block is hovered */
+  .rx-bar:not([data-has]) [data-open] > .rx-trigger,
+  .rx-bar:not([data-has]) .rx-trigger:focus-visible { opacity: 1; }
+}
+
+/* ---- Popovers: top layer, placed by popover.ts ---- */
+.tray[popover], .rx-tip[popover] {
+  position: fixed; inset: auto; margin: 0; overflow: visible;
+  transition-behavior: allow-discrete;
+}
+
+/* Tray: unrolls outward from the trigger (--ox), whichever way it had to slide to stay on screen. */
+.tray[popover] {
+  gap: 2px; padding: 4px; border-radius: 999px;
+  background: #fff; border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.06);
+  opacity: 0;
+  clip-path: inset(0 calc(100% - var(--ox, 0px)) 0 var(--ox, 0px) round 999px);
+  transition-property: clip-path, opacity, display, overlay;
+  transition-duration: 120ms;
+  transition-timing-function: var(--ease-out), ease-out, linear, linear;
+}
+.tray:popover-open {
+  display: flex; opacity: 1;
+  clip-path: inset(0 0 0 0 round 999px);
+  transition-duration: 200ms, 120ms, 200ms, 200ms;
+  @starting-style { opacity: 0; clip-path: inset(0 calc(100% - var(--ox, 0px)) 0 var(--ox, 0px) round 999px); }
+}
+.tray-item {
+  display: flex; align-items: center; justify-content: center;
+  width: 32px; height: 30px; border: 0; border-radius: 999px; background: transparent;
+  font-size: 18px; cursor: pointer;
+  transition: transform 120ms var(--ease-out), background-color 120ms ease-out;
+}
+.tray-item[data-mine] { background: #eef3fe; }
+@media (hover: hover) and (pointer: fine) { .tray-item:hover { background: #f0f0ed; } .tray-item[data-mine]:hover { background: #e2eafc; } }
+.tray-item:active { transform: scale(0.9); }
+.tray-item:focus-visible { outline: 2px solid rgba(37, 99, 235, 0.5); outline-offset: -2px; }
+
+.tray-divider { width: 1px; height: 18px; margin: 0 3px; align-self: center; background: rgba(0, 0, 0, 0.08); flex-shrink: 0; }
+.tray-more { color: rgba(0, 0, 0, 0.45); }
+
+/* ---- More emoji: the open tray swaps its content; the box re-places itself (popover.ts). ---- */
+/* The pill's clip can't interpolate to none, so it would flip midway and show a 999px-rounded
+   panel for a couple of frames. Swap it at once; keep the fade for closing. */
+.tray[data-more], .tray[data-more]:popover-open {
+  clip-path: none;
+  transition-property: opacity, display, overlay;
+  transition-duration: 120ms;
+  transition-timing-function: ease-out, linear, linear;
+}
+@keyframes more-in { from { opacity: 0; transform: scale(0.97); } }
+.panel { animation: more-in 160ms var(--ease-out); transform-origin: var(--ox, 0) 0; }
+
+/* 1. Panel */
+.tray:has(> .panel) { border-radius: 14px; padding: 0; }
+.panel { display: flex; flex-direction: column; width: calc(8 * 36px + 16px); }
+.panel-search { display: flex; align-items: center; gap: 6px; margin: 8px 8px 4px; padding: 0 10px; height: 32px; border-radius: 8px; background: #f4f4f2; }
+.panel-search input {
+  flex: 1; min-width: 0; border: 0; outline: none; background: transparent;
+  font: 460 13px/1 var(--sans); color: #111;
+}
+.panel-search input::placeholder { color: rgba(0, 0, 0, 0.38); }
+.panel-cats { display: flex; justify-content: space-between; padding: 0 6px 4px; border-bottom: 1px solid rgba(0, 0, 0, 0.06); }
+.panel-cat {
+  width: 30px; height: 28px; border: 0; border-radius: 6px; background: transparent; font-size: 15px; cursor: pointer;
+  opacity: 0.55; filter: grayscale(1); position: relative;
+  transition: opacity 150ms ease-out, filter 150ms ease-out, background-color 120ms ease-out;
+}
+.panel-cat[aria-selected="true"] { opacity: 1; filter: none; }
+.panel-cat[aria-selected="true"]::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -5px; height: 2px; border-radius: 2px; background: #111; }
+.panel-cat:disabled { cursor: default; opacity: 0.25; }
+.panel-cats[data-off] .panel-cat::after { display: none; }
+@media (hover: hover) and (pointer: fine) { .panel-cat:not(:disabled):hover { opacity: 1; filter: none; background: #f4f4f2; } }
+.panel-grid { position: relative; height: 248px; overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 4px; scrollbar-width: thin; }
+.panel-sec { content-visibility: auto; contain-intrinsic-size: auto 200px; }
+.panel-label {
+  position: sticky; top: 0; z-index: 1; padding: 8px 2px 4px; background: rgba(255, 255, 255, 0.94);
+  font: 500 11px/1 var(--sans); color: rgba(0, 0, 0, 0.42);
+}
+.panel-cells { display: grid; grid-template-columns: repeat(8, 36px); }
+.panel-cell {
+  width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; font-size: 22px; line-height: 1; cursor: pointer;
+  transition: transform 120ms var(--ease-out), background-color 100ms ease-out;
+}
+.panel-cell[data-mine] { background: #eef3fe; }
+.panel-cell[data-active] { background: #f0f0ed; }
+@media (hover: hover) and (pointer: fine) { .panel-cell:hover { background: #f0f0ed; } }
+.panel-cell:active { transform: scale(0.9); }
+.panel-empty { padding: 32px 0; text-align: center; font-size: 12px; color: rgba(0, 0, 0, 0.42); }
+.panel-foot { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-top: 1px solid rgba(0, 0, 0, 0.06); }
+
+/* Names: grows from the chip, on whichever side had room. */
+.rx-tip[popover] {
+  max-width: 240px; padding: 5px 8px; border: 0; border-radius: 6px;
+  background: #111; color: #fff; font: 500 11px/1.35 var(--sans); text-align: center;
+  pointer-events: none;
+  opacity: 0; transform: scale(0.97);
+  transform-origin: var(--ox, 50%) 100%;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 100ms;
+  transition-timing-function: ease-out, var(--ease-out), linear, linear;
+}
+.rx-tip[data-side="bottom"] { transform-origin: var(--ox, 50%) 0; }
+.rx-tip:popover-open {
+  display: block; opacity: 1; transform: none;
+  transition-duration: 125ms;
+  @starting-style { opacity: 0; transform: scale(0.97); }
+}
+.rx-tip[data-instant] { transition-duration: 0ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .rx-roll-col { transition: none; }
+  .panel { animation: none; }
+  .tray[popover], .tray:popover-open { clip-path: none; }
+  .rx-tip[popover], .rx-chip { transform: none; }
+}
+
+/* Full at 20 kinds: only emoji already on the target can still be added. */
+.tray-item:disabled, .panel-cell:disabled { opacity: 0.3; cursor: default; }
+.tray-item:disabled:active, .panel-cell:disabled:active { transform: none; }
+
+/* A block with no reactions yet: the trigger waits in the gutter between the text and the rail. */
+.rx-gutter { position: absolute; z-index: 3; }

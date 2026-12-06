@@ -2,9 +2,10 @@
 // margin, level with their text ("margin"); on a narrow page the highlight is the only marker and a
 // click opens the thread just below the quote ("inline"). Highlights use the CSS Custom Highlight API,
 // so ProseMirror's DOM is never touched.
-import type { Actor, CommentAnchor, CommentThread } from "@artifact/core";
+import type { Actor, CommentAnchor, CommentThread, Reaction, ReactionTarget } from "@artifact/core";
 import { ArrowUp, Check } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ReactionBar } from "./Reactions";
 
 export const MARGIN_WIDTH = 300;
 export const MARGIN_GAP = 40;
@@ -144,9 +145,14 @@ function Message(p: {
   at: string;
   lead?: boolean;
   trailing?: React.ReactNode;
+  reactions?: React.ReactNode;
 }) {
   return (
-    <div>
+    // With no reactions yet, the bar's trigger floats at the top right, clear of the resolve button.
+    <div
+      className="rx-host"
+      style={{ "--rx-right": p.trailing ? "26px" : "-4px" } as React.CSSProperties}
+    >
       <div className="flex items-center gap-2">
         <Avatar actor={p.actor} size={p.lead ? 22 : 18} />
         <span className="truncate text-[13px] font-medium text-neutral-900">{p.actor.name}</span>
@@ -162,8 +168,18 @@ function Message(p: {
         text={p.body}
         className={`mt-1 text-[13px] leading-relaxed text-neutral-700 ${p.lead ? "pl-[30px]" : "pl-[26px]"}`}
       />
+      {p.reactions && (
+        <div className={`rx-slot mt-2 ${p.lead ? "pl-[30px]" : "pl-[26px]"}`}>{p.reactions}</div>
+      )}
     </div>
   );
+}
+
+/** What a message or block needs to show and change its reactions. */
+interface ReactProps {
+  /** The viewer's actor id. */
+  me: string;
+  onReact: (type: ReactionTarget, targetId: string, emoji: string) => void;
 }
 
 /** Growing textarea. Enter sends, Shift+Enter breaks the line, Esc cancels. */
@@ -235,19 +251,29 @@ function ComposeBox(p: {
   );
 }
 
-function ThreadContent(p: {
-  thread: CommentThread;
-  expanded: boolean;
-  draft: string;
-  onDraft: (value: string) => void;
-  canComment: boolean;
-  canResolve: boolean;
-  onReply: (body: string) => Promise<void>;
-  onResolve: () => void;
-  onClose: () => void;
-}) {
+function ThreadContent(
+  p: ReactProps & {
+    thread: CommentThread;
+    expanded: boolean;
+    draft: string;
+    onDraft: (value: string) => void;
+    canComment: boolean;
+    canResolve: boolean;
+    onReply: (body: string) => Promise<void>;
+    onResolve: () => void;
+    onClose: () => void;
+  },
+) {
   const replies = p.expanded ? p.thread.replies : p.thread.replies.slice(-1);
   const hidden = p.thread.replies.length - replies.length;
+  const bar = (type: ReactionTarget, id: string, reactions: Reaction[]) => (
+    <ReactionBar
+      reactions={reactions}
+      me={p.me}
+      readOnly={!p.canComment}
+      onToggle={(e) => p.onReact(type, id, e)}
+    />
+  );
   return (
     <div className="space-y-3">
       <Message
@@ -255,6 +281,7 @@ function ThreadContent(p: {
         actor={p.thread.author}
         body={p.thread.body}
         at={p.thread.created_at}
+        reactions={bar("comment", p.thread.id, p.thread.reactions ?? [])}
         trailing={
           p.canResolve && (
             <button
@@ -278,7 +305,13 @@ function ThreadContent(p: {
         </div>
       )}
       {replies.map((r) => (
-        <Message key={r.id} actor={r.author} body={r.body} at={r.created_at} />
+        <Message
+          key={r.id}
+          actor={r.author}
+          body={r.body}
+          at={r.created_at}
+          reactions={bar("reply", r.id, r.reactions ?? [])}
+        />
       ))}
       {p.expanded && p.canComment && (
         <div className="border-t border-black/[0.06] pt-3">
@@ -325,13 +358,15 @@ function NewComment(p: {
   );
 }
 
-export interface CommentLayerProps {
+export interface CommentLayerProps extends ReactProps {
   mode: "margin" | "inline";
   /** Positioned box the layer draws in; contains the editor. */
   container: HTMLElement | null;
   /** The document column. */
   column: HTMLElement | null;
   comments: CommentThread[];
+  /** Reactions on blocks, by block id: shown in the margin, level with their block. */
+  blockReactions: Record<string, Reaction[]>;
   pending: CommentAnchor | null;
   active: string | null;
   onActiveChange: (id: string | null) => void;
@@ -348,6 +383,10 @@ export function CommentLayer(p: CommentLayerProps) {
   const [geo, setGeo] = useState<Record<string, Geo>>({});
   const [column, setColumn] = useState({ left: 0, right: 0 });
   const [hovered, setHovered] = useState<string | null>(null);
+  // The block under the pointer, for the gutter's add-reaction trigger.
+  const [hoverBlock, setHoverBlock] = useState<string | null>(null);
+  // Box-relative tops of the blocks with reactions, and of the hovered one.
+  const [blockTops, setBlockTops] = useState<Record<string, number>>({});
   const [tick, setTick] = useState(0);
   // Reply drafts by thread, kept here so collapsing a card (a click elsewhere) doesn't drop them.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -407,6 +446,12 @@ export function CommentLayer(p: CommentLayerProps) {
     }
     ranges.current = nextRanges;
     setGeo(g);
+    const bt: Record<string, number> = {};
+    for (const id of [...Object.keys(p.blockReactions), ...(hoverBlock ? [hoverBlock] : [])]) {
+      const r = blockContent(col, id)?.getBoundingClientRect();
+      if (r) bt[id] = r.top - base.top;
+    }
+    setBlockTops(bt);
     setColumn({ left: col.offsetLeft, right: col.offsetLeft + col.offsetWidth });
 
     const hot = new Set([p.active, hovered, "pending"]);
@@ -415,7 +460,18 @@ export function CommentLayer(p: CommentLayerProps) {
       all.filter(([id]) => !hot.has(id)).map(([, r]) => r),
       all.filter(([id]) => hot.has(id)).map(([, r]) => r),
     );
-  }, [tick, p.comments, p.pending, p.active, hovered, p.mode, p.container, p.column]);
+  }, [
+    tick,
+    p.comments,
+    p.blockReactions,
+    hoverBlock,
+    p.pending,
+    p.active,
+    hovered,
+    p.mode,
+    p.container,
+    p.column,
+  ]);
 
   useEffect(
     () => () => {
@@ -440,11 +496,19 @@ export function CommentLayer(p: CommentLayerProps) {
       onActiveChange(hitTest(e.clientX, e.clientY));
     };
     const onMove = (e: PointerEvent) => {
-      if ((e.target as HTMLElement).closest("[data-comment-card]")) return;
+      const t = e.target as HTMLElement;
+      // Keep the gutter trigger while the pointer is on it or its tray is open.
+      if (!t.closest(".rx-gutter") && !box.querySelector(".rx-gutter .tray:popover-open")) {
+        setHoverBlock(t.closest<HTMLElement>(".bn-block-outer[data-id]")?.dataset.id ?? null);
+      }
+      if (t.closest("[data-comment-card]")) return;
       const id = hitTest(e.clientX, e.clientY);
       setHovered((h) => (h === id ? h : id));
     };
-    const onLeave = () => setHovered(null);
+    const onLeave = () => {
+      setHovered(null);
+      if (!box.querySelector(".rx-gutter .tray:popover-open")) setHoverBlock(null);
+    };
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onActiveChange(null);
     box.addEventListener("click", onClick);
     box.addEventListener("pointermove", onMove);
@@ -469,10 +533,41 @@ export function CommentLayer(p: CommentLayerProps) {
     el?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [active, p.comments, p.column]);
 
-  const props = { ...p, open, geo, cols: column, hovered, setHovered, drafts, setDrafts };
+  const props = {
+    ...p,
+    open,
+    geo,
+    blockTops,
+    cols: column,
+    hovered,
+    setHovered,
+    drafts,
+    setDrafts,
+  };
+  const gutter =
+    p.mode === "margin" &&
+    p.canComment &&
+    hoverBlock &&
+    blockTops[hoverBlock] !== undefined &&
+    !p.blockReactions[hoverBlock]?.length
+      ? { id: hoverBlock, top: blockTops[hoverBlock] }
+      : null;
   return (
     <div className="comment-layer no-print">
       {p.mode === "margin" ? <MarginCards {...props} /> : <InlineCard {...props} />}
+      {gutter && (
+        <div
+          key={gutter.id}
+          className="rx-gutter"
+          style={{ top: gutter.top - 1, left: column.right + 5 }}
+        >
+          <ReactionBar
+            reactions={[]}
+            me={p.me}
+            onToggle={(e) => p.onReact("block", gutter.id, e)}
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -480,6 +575,7 @@ export function CommentLayer(p: CommentLayerProps) {
 type ViewProps = CommentLayerProps & {
   open: CommentThread[];
   geo: Record<string, Geo>;
+  blockTops: Record<string, number>;
   cols: { left: number; right: number };
   hovered: string | null;
   setHovered: (id: string | null) => void;
@@ -519,6 +615,8 @@ function CardBody({
       onReply={(b) => p.onReply(id, b)}
       onResolve={() => void p.onResolve(id)}
       onClose={() => p.onActiveChange(null)}
+      me={p.me}
+      onReact={p.onReact}
     />
   );
 }
@@ -537,12 +635,25 @@ function MarginCards(p: ViewProps) {
     return () => cancelAnimationFrame(r);
   }, [measured, ready]);
 
-  const items = [
+  // Cards, then each block's reactions, stacked by where they sit in the text. A block's reactions go
+  // just below the cards on the same block, so they read as part of it.
+  type Item = { id: string; thread?: CommentThread; block?: string; top: number; order: number };
+  const cards: Item[] = [
     ...p.open
       .filter((c) => p.geo[c.id])
-      .map((c) => ({ id: c.id, thread: c as CommentThread | undefined })),
-    ...(p.pending && p.geo.pending ? [{ id: "pending", thread: undefined }] : []),
-  ].sort((a, b) => p.geo[a.id].top - p.geo[b.id].top);
+      .map((c) => ({ id: c.id, thread: c, top: p.geo[c.id].top - 12, order: p.geo[c.id].top })),
+    ...(p.pending && p.geo.pending
+      ? [{ id: "pending", top: p.geo.pending.top - 12, order: p.geo.pending.top }]
+      : []),
+  ];
+  const bars: Item[] = Object.entries(p.blockTops)
+    .filter(([b]) => p.blockReactions[b]?.length)
+    .map(([b, top]) => {
+      const onBlock = p.open.filter((c) => c.anchor.block_id === b && p.geo[c.id]);
+      const after = Math.max(top, ...onBlock.map((c) => p.geo[c.id].top));
+      return { id: `rx:${b}`, block: b, top: top - 1, order: after + 0.5 };
+    });
+  const items = [...cards, ...bars].sort((a, b) => a.order - b.order);
 
   // A card growing (expanded, new reply) re-packs the column. Re-observe only when cards come or go.
   const cardIds = items.map((it) => it.id).join(" ");
@@ -559,8 +670,9 @@ function MarginCards(p: ViewProps) {
 
   // The focused card sits on its anchor; the others pack above and below it without overlapping.
   const focus = p.pending ? "pending" : p.active;
-  const h = (id: string) => heights[id] ?? 96;
-  const anchor = (id: string) => p.geo[id].top - 12; // header text level with the quoted line
+  const h = (id: string) => heights[id] ?? (id.startsWith("rx:") ? 26 : 96);
+  const at = Object.fromEntries(items.map((it) => [it.id, it.top]));
+  const anchor = (id: string) => at[id]; // a card's header text level with the quoted line
   const tops: Record<string, number> = {};
   const k = items.findIndex((it) => it.id === focus);
   let y = Number.NEGATIVE_INFINITY;
@@ -574,8 +686,31 @@ function MarginCards(p: ViewProps) {
     y = tops[it.id] - STACK_GAP;
   }
 
-  return items.map(({ id, thread }) => {
+  return items.map(({ id, thread, block }) => {
     const isFocus = id === focus;
+    if (block)
+      return (
+        <div
+          key={id}
+          ref={(el) => {
+            els.current[id] = el;
+          }}
+          className="comment-slot absolute top-0"
+          data-ready={ready ? "" : undefined}
+          style={{
+            left: p.cols.right + MARGIN_GAP,
+            width: MARGIN_WIDTH,
+            transform: `translate3d(0, ${tops[id]}px, 0)`,
+          }}
+        >
+          <ReactionBar
+            reactions={p.blockReactions[block] ?? []}
+            me={p.me}
+            readOnly={!p.canComment}
+            onToggle={(e) => p.onReact("block", block, e)}
+          />
+        </div>
+      );
     return (
       <div
         key={id}

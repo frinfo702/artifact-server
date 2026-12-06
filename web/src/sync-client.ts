@@ -6,6 +6,8 @@ import {
   type CommentThread,
   type DocState,
   type Op,
+  type Reaction,
+  type ReactionTarget,
   type ShareConfig,
   type ShareRole,
   type TreeInputNode,
@@ -42,6 +44,7 @@ export interface SyncCallbacks {
     title: string;
     blocks: Block[];
     comments: CommentThread[];
+    reactions: Record<string, Reaction[]>;
     checkpoints: CheckpointMeta[];
     peers: PeerPresence[];
     role: "owner" | ShareRole;
@@ -54,7 +57,13 @@ export interface SyncCallbacks {
     ev:
       | { type: "comment_added"; comment: CommentThread }
       | { type: "comment_replied"; comment_id: string; reply: CommentReply }
-      | { type: "comment_resolved"; comment_id: string; status: "open" | "resolved" },
+      | { type: "comment_resolved"; comment_id: string; status: "open" | "resolved" }
+      | {
+          type: "reactions_changed";
+          target_type: ReactionTarget;
+          target_id: string;
+          reactions: Reaction[];
+        },
   ) => void;
   onCheckpointCreated: (cp: CheckpointMeta) => void;
   onRoleChanged: (role: "owner" | ShareRole) => void;
@@ -120,6 +129,7 @@ export class DocSyncClient {
           title: this.confirmedState.title,
           blocks: blocksList,
           comments: msg.comments as CommentThread[],
+          reactions: (msg.reactions as Record<string, Reaction[]>) ?? {},
           checkpoints: msg.checkpoints as CheckpointMeta[],
           peers: Array.from(this.peers.values()),
           role: msg.role as "owner" | ShareRole,
@@ -187,7 +197,12 @@ export class DocSyncClient {
         return;
       }
 
-      if (type === "comment_added" || type === "comment_replied" || type === "comment_resolved") {
+      if (
+        type === "comment_added" ||
+        type === "comment_replied" ||
+        type === "comment_resolved" ||
+        type === "reactions_changed"
+      ) {
         this.cb.onCommentsEvent(msg as never);
         return;
       }

@@ -113,12 +113,22 @@ export interface Actor {
   color?: string;
 }
 
+/** What an emoji reaction is attached to: a block, a thread's first message, or a reply. */
+export type ReactionTarget = "block" | "comment" | "reply";
+
+/** One emoji on one target and who added it, in the order they did. */
+export interface Reaction {
+  emoji: string;
+  actors: Actor[];
+}
+
 export interface CommentReply {
   id: string;
   comment_id: string;
   body: string;
   author: Actor;
   created_at: string;
+  reactions: Reaction[];
 }
 
 export interface CommentThread {
@@ -130,6 +140,7 @@ export interface CommentThread {
   created_at: string;
   updated_at: string;
   replies: CommentReply[];
+  reactions: Reaction[];
 }
 
 export type ShareMode = "private" | "link";
