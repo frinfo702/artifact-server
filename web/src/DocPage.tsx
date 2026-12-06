@@ -434,7 +434,7 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
           </Popover.Root>
         )}
 
-        <div ref={setScrollEl} className="h-full overflow-y-auto [scrollbar-gutter:stable]">
+        <div ref={setScrollEl} className="doc-scroll h-full">
           {kind === "doc" ? (
             <div
               ref={setPageEl}
