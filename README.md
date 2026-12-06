@@ -17,9 +17,16 @@ It runs in your own Cloudflare account, on the free plans.
 
 ## Install the CLI
 
+### Binary
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/frinfo702/artifact-server/main/install.sh | sh
-# or: go install github.com/frinfo702/artifact-server/cmd/artifact@latest
+```
+
+### Go
+
+```
+go install github.com/frinfo702/artifact-server/cmd/artifact@latest
 ```
 
 On Windows, download `artifact_windows_amd64.exe` from the
