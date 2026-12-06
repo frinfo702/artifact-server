@@ -4,10 +4,12 @@ For shell scripts, cron jobs, git hooks, CI steps and commands a person runs by 
 
 ## Setup
 
+`artifact setup` saves the server URL and token to `~/.config/artifact/config.json`, so a person's shell needs nothing else. Scripts and CI, which have no saved config, set the variables below; they override the saved values, and the saved token is only sent to the saved URL.
+
 | env | meaning |
 |---|---|
-| `ARTIFACT_URL` | server base URL (default `http://localhost:8787`) |
-| `ARTIFACT_TOKEN` | bearer token; not needed against localhost |
+| `ARTIFACT_URL` | server base URL (default: saved URL, else `http://localhost:8787`) |
+| `ARTIFACT_TOKEN` | bearer token (default: saved token); not needed against localhost |
 | `ARTIFACT_ACTOR` | `id\|Display name` shown on edits, e.g. `agent:release-bot\|Release bot`. An id starting `agent:` marks the actor as an agent. Default `cli:$USER\|$USER`. |
 
 Exit codes: `0` ok, `1` error, `3` conflict (someone else changed the blocks since `--base-rev`). Scripts should check for `3`, re-read, and retry rather than pass `--force`.

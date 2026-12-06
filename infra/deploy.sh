@@ -43,6 +43,10 @@ echo
 echo "Deployed: https://$APP_HOST (Access) and https://$CONTENT_HOST"
 echo "Remote MCP (sign in through Access): https://$MCP_HOST/mcp"
 if [[ -n $new_token ]]; then
-  echo "New ARTIFACT_TOKEN, shown only now. For the CLI and MCP clients:"
-  echo "  export ARTIFACT_URL=https://$APP_HOST ARTIFACT_TOKEN=$new_token"
+  # The same file `artifact setup` writes; the CLI reads it, so nothing needs exporting.
+  config=${XDG_CONFIG_HOME:-$HOME/.config}/artifact/config.json
+  mkdir -p "$(dirname "$config")"
+  (umask 077; printf '{"url":"https://%s","token":"%s"}\n' "$APP_HOST" "$new_token" >"$config")
+  echo "New ARTIFACT_TOKEN saved to $config for the CLI. Shown only now, for other machines:"
+  echo "  $new_token"
 fi

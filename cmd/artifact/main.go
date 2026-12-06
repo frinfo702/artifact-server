@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -23,7 +24,19 @@ import (
 	"github.com/frinfo702/artifact-server/skills"
 )
 
-const version = "2.0.0"
+// version is set by the release build (-ldflags "-X main.version=v1.2.3"); go install
+// builds fall back to the module version Go records, e.g. v1.2.3 or (devel).
+var version = ""
+
+func cliVersion() string {
+	if version != "" {
+		return version
+	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		return info.Main.Version
+	}
+	return "(devel)"
+}
 
 type Client struct {
 	BaseURL string
@@ -32,19 +45,81 @@ type Client struct {
 	HTTP    *http.Client
 }
 
-// NewClientFromEnv builds an API client from ARTIFACT_URL, ARTIFACT_TOKEN, and ARTIFACT_ACTOR.
-func NewClientFromEnv() (*Client, error) {
-	base := strings.TrimRight(os.Getenv("ARTIFACT_URL"), "/")
-	if base == "" {
-		base = "http://localhost:8787"
+// Config is what `artifact setup` saves, so the CLI works without exporting anything.
+type Config struct {
+	URL   string       `json:"url"`
+	Token string       `json:"token"`
+	Setup *SetupConfig `json:"setup,omitempty"`
+}
+
+// configPath is $XDG_CONFIG_HOME/artifact/config.json, else ~/.config/artifact/config.json.
+func configPath() (string, error) {
+	dir := os.Getenv("XDG_CONFIG_HOME")
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		dir = filepath.Join(home, ".config")
 	}
+	return filepath.Join(dir, "artifact", "config.json"), nil
+}
+
+// loadConfig returns the saved config, or a zero Config when there is none.
+func loadConfig() (Config, error) {
+	var cfg Config
+	path, err := configPath()
+	if err != nil {
+		return cfg, err
+	}
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return cfg, nil
+	}
+	if err != nil {
+		return cfg, err
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return cfg, fmt.Errorf("artifact: %s: %w", path, err)
+	}
+	cfg.URL = strings.TrimRight(cfg.URL, "/")
+	return cfg, nil
+}
+
+// saveConfig writes cfg readable by the user only, since it holds the token, and returns its path.
+func saveConfig(cfg Config) (string, error) {
+	path, err := configPath()
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return "", err
+	}
+	raw, _ := json.MarshalIndent(cfg, "", "  ")
+	if err := os.WriteFile(path, append(raw, '\n'), 0o600); err != nil {
+		return "", err
+	}
+	return path, os.Chmod(path, 0o600)
+}
+
+// NewClientFromEnv builds an API client from ARTIFACT_URL, ARTIFACT_TOKEN and ARTIFACT_ACTOR,
+// falling back to the saved config. The saved token is only sent to the saved URL.
+func NewClientFromEnv() (*Client, error) {
+	cfg, err := loadConfig()
+	if err != nil {
+		return nil, err
+	}
+	base := cmp.Or(strings.TrimRight(os.Getenv("ARTIFACT_URL"), "/"), cfg.URL, "http://localhost:8787")
 	token := os.Getenv("ARTIFACT_TOKEN")
+	if token == "" && base == cfg.URL {
+		token = cfg.Token
+	}
 	if token == "" {
 		u, err := url.Parse(base)
 		if err == nil && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1") {
 			token = "dev-token"
 		} else {
-			return nil, errors.New("artifact: set ARTIFACT_TOKEN")
+			return nil, errors.New("artifact: no token for " + base + "; run `artifact setup` or set ARTIFACT_TOKEN")
 		}
 	}
 	actor := os.Getenv("ARTIFACT_ACTOR")
@@ -122,7 +197,7 @@ func run(args []string, stdout io.Writer) error {
 		return errors.New("missing subcommand")
 	}
 	if args[0] == "--version" || args[0] == "-v" {
-		fmt.Fprintf(stdout, "artifact %s\n", version)
+		fmt.Fprintf(stdout, "artifact %s\n", cliVersion())
 		return nil
 	}
 	if args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
@@ -131,6 +206,9 @@ func run(args []string, stdout io.Writer) error {
 	}
 	if args[0] == "skills" {
 		return cmdSkills(args[1:], stdout)
+	}
+	if args[0] == "setup" {
+		return cmdSetup(args[1:], stdout)
 	}
 
 	client, err := NewClientFromEnv()
@@ -179,6 +257,8 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, `artifact - CLI for artifact-server v2
 
 Usage:
+  artifact setup [--rotate-token] [--yes]   deploy to your Cloudflare account and configure this CLI
+
   artifact ls [--kind doc|design] [--search <query>]
   artifact new <title> [--file <path.md>]
   artifact read <id> [--format blocks|md|json] [--checkpoint <chk_id>]

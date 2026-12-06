@@ -1,4 +1,8 @@
-# Deploy
+# Deploy (developers)
+
+Users deploy with `artifact setup` (see the README). This page is for working on
+artifact-server itself: the Terraform path, CI, and releases. Don't manage one
+instance with both: Terraform's state does not know what `artifact setup` created.
 
 Terraform owns D1, R2 and Access. wrangler deploys the Worker (code, Durable
 Objects, custom domains). Three hosts on a Cloudflare zone: one for the app
@@ -39,46 +43,18 @@ infra/setup.sh   # asks for the Cloudflare API token without echoing it
 ```
 
 The first run asks for the account id, the hosts and the emails allowed in,
-and prints the `ARTIFACT_TOKEN` for the CLI and MCP clients once.
+and saves the new `ARTIFACT_TOKEN` to `~/.config/artifact/config.json` for the
+CLI (printed once, for other machines).
 `ROTATE_TOKEN=1 infra/setup.sh` issues a new token. The API token's
 permissions are listed at the top of `setup.sh`.
 
-## How to add remote MCP to coding agent
+## Releases
 
-Add `https://<mcp_host>/mcp` as a remote (Streamable HTTP) server, then sign in through Access in the browser.
+Push a tag like `v2.1.0`. `.github/workflows/release.yml` publishes the CLI
+binaries, `install.sh`, `checksums.txt`, and `server.tar.gz` (the bundled
+Worker, `web/dist`, migrations, and `worker/meta.json` copied from
+`wrangler.jsonc`). `artifact setup` deploys the `server.tar.gz` from the release
+matching its own version; `artifact setup --server <file>` deploys a local one.
 
-### claudecode
-
-```sh
-# Claude Code: signs in on the first tool call
-claude mcp add --transport http artifacts https://<mcp_host>/mcp
-```
-
-### codex
-
-```sh
-codex mcp add artifacts --url https://<mcp_host>/mcp
-codex mcp login artifacts
-```
-
-
-### opencode
-
-```sh
-opencode mcp add artifacts --url https://<mcp_host>/mcp
-opencode mcp auth artifacts
-```
-
-### Antigravity
-
-Antigravity CLI (`agy`) has no add command. Put the server in `~/.gemini/config/mcp_config.json`, then sign in from `/mcp` inside `agy`:
-
-```json
-{
-  "mcpServers": {
-    "artifacts": { "serverUrl": "https://<mcp_host>/mcp" }
-  }
-}
-```
-
-The client signs in once, then refreshes its token for two weeks.
+The resources `artifact setup` creates mirror `infra/main.tf` and
+`wrangler.jsonc` (names, bindings, vars, Access apps). Change them together.

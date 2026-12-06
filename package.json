@@ -19,11 +19,11 @@
     "db:migrate": "bunx wrangler d1 migrations apply artifact-server --local --persist-to .wrangler/state -y",
     "db:seed": "bun scripts/seed.ts",
     "db:reset": "rm -rf .wrangler/state && bun run db:migrate",
-    "cli:build": "cd cli && go build -o bin/artifact .",
-    "format": "biome format --write && gofmt -w cli skills",
-    "format:check": "biome format && [ -z \"$(gofmt -l cli skills)\" ]",
-    "lint": "biome lint && cd cli && go vet ./...",
-    "test": "bun --filter @artifact/core test && bun --filter artifact-server-worker test && cd cli && go test ./..."
+    "cli:build": "go build -o cmd/artifact/bin/artifact ./cmd/artifact",
+    "format": "biome format --write && gofmt -w cmd skills",
+    "format:check": "biome format && [ -z \"$(gofmt -l cmd skills)\" ]",
+    "lint": "biome lint && go vet ./...",
+    "test": "bun --filter @artifact/core test && bun --filter artifact-server-worker test && go test ./..."
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",

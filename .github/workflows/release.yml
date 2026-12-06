@@ -1,0 +1,56 @@
+name: Release
+
+# Push a tag like v2.1.0 to publish the CLI binaries, install.sh, and the
+# server bundle that `artifact setup` deploys (the one matching its version).
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.x
+      - run: bun install --frozen-lockfile
+
+      - name: CLI binaries
+        run: |
+          for target in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64; do
+            os=${target%/*} arch=${target#*/} ext=
+            [[ $os == windows ]] && ext=.exe
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
+              -ldflags "-s -w -X main.version=$GITHUB_REF_NAME" \
+              -o "dist/artifact_${os}_${arch}${ext}" ./cmd/artifact
+          done
+
+      - name: Server bundle
+        run: |
+          bun run build
+          stage=$(mktemp -d)
+          bunx wrangler deploy --dry-run --env="" --outdir "$stage/worker"
+          # What `artifact setup` needs from wrangler.jsonc to upload this exact build.
+          bun -e 'const c = (await import("./wrangler.jsonc", { with: { type: "jsonc" } })).default;
+            const { compatibility_date, compatibility_flags, assets, durable_objects, migrations } = c;
+            console.log(JSON.stringify({ compatibility_date, compatibility_flags, assets, durable_objects, migrations }))' \
+            > "$stage/worker/meta.json"
+          cp -r web/dist "$stage/assets"
+          cp -r migrations "$stage/migrations"
+          tar -czf dist/server.tar.gz -C "$stage" worker/index.js worker/meta.json assets migrations
+
+      - name: Publish
+        run: |
+          cp install.sh dist/
+          (cd dist && sha256sum * > checksums.txt)
+          gh release create "$GITHUB_REF_NAME" dist/* --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

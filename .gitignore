@@ -5,8 +5,8 @@ packages/*/dist/
 .wrangler/
 .dev.vars
 .direnv/
-cli/bin/
-cli/artifact
+cmd/artifact/bin/
+cmd/artifact/artifact
 
 # Third-party agent skills: restored from skills-lock.json, not redistributed
 .agents/

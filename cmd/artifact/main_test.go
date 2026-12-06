@@ -215,3 +215,34 @@ func TestSkillsInstallConfirmsThenWritesEmbeddedSkill(t *testing.T) {
 		t.Fatal("bare `skills` should print usage error")
 	}
 }
+
+func TestClientUsesSavedConfigOnlyForItsURL(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("ARTIFACT_URL", "")
+	t.Setenv("ARTIFACT_TOKEN", "")
+	if err := os.MkdirAll(dir+"/artifact", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := `{"url":"https://docs.example.com/","token":"saved-tok"}`
+	if err := os.WriteFile(dir+"/artifact/config.json", []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	c, err := NewClientFromEnv()
+	if err != nil || c.BaseURL != "https://docs.example.com" || c.Token != "saved-tok" {
+		t.Fatalf("saved config: %+v, %v", c, err)
+	}
+
+	t.Setenv("ARTIFACT_TOKEN", "env-tok")
+	if c, _ := NewClientFromEnv(); c.Token != "env-tok" {
+		t.Fatalf("env token should win, got %q", c.Token)
+	}
+
+	// Another server must not receive the saved token.
+	t.Setenv("ARTIFACT_TOKEN", "")
+	t.Setenv("ARTIFACT_URL", "https://other.example.com")
+	if _, err := NewClientFromEnv(); err == nil {
+		t.Fatal("expected an error instead of sending the saved token to another URL")
+	}
+}
