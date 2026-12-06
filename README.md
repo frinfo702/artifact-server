@@ -84,7 +84,7 @@ Antigravity (`agy`): add this to `~/.gemini/config/mcp_config.json`, then sign i
   "mcpServers": {
     "artifacts": {
       "command": "npx",
-      "args": ["-y", "mcp-remote", "https://artifacts-mcp.kenichirog.com/mcp"]
+      "args": ["-y", "mcp-remote", "https://example.mcp.com/mcp"]
     }
   }
 }
