@@ -862,8 +862,18 @@ body {
 .bn-toggle-wrapper[data-show-children="true"] ~ .artifact-peek-more,
 .bn-block:not(:has(> .bn-block-group)) .artifact-peek-more { display: none; }
 
-/* Images (read mode): every image is a lightbox (click to zoom), with its caption below. */
-.im img { display: block; max-width: 100%; height: auto; border-radius: 6px; }
+/* Images (read mode): every image is a lightbox (click to zoom), with its caption below. Centred
+   unless aligned otherwise (in edit mode BlockNote marks only non-default alignments); room between
+   consecutive ones; very tall images stop at most of a screen (the lightbox shows them whole). */
+.bn-block-content[data-content-type="image"]:not([data-text-alignment]) { justify-content: center; }
+.im { display: flex; flex-direction: column; align-items: center; margin-block: 6px; }
+.im[data-align="left"], .im[data-align="justify"] { align-items: flex-start; }
+.im[data-align="right"] { align-items: flex-end; }
+.im > * { max-width: 100%; }
+.im img {
+  display: block; max-width: 100%; height: auto; max-height: min(80vh, 960px); width: auto;
+  object-fit: contain; border-radius: 6px;
+}
 .im-lb-trigger {
   display: inline-block; max-width: 100%; padding: 0; border: 0; border-radius: 6px;
   background: none; cursor: zoom-in; transition: transform 160ms var(--ease-out);
@@ -911,8 +921,10 @@ body {
   .im-zoom-img { transform: none !important; opacity: 0; transition: opacity 200ms ease-out; }
   .im-zoom[data-phase="open"] .im-zoom-img { opacity: 1; }
 }
-.im-cap { margin: 0; }
+.im-cap { display: flex; flex-direction: column; align-items: inherit; margin: 0; }
 .im-cap-caption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-top: 6px; font-size: 13px; line-height: 1.45; color: var(--ink-muted); overflow-wrap: anywhere; }
+.im[data-align="center"] .im-cap-caption { justify-content: center; text-align: center; }
+.im[data-align="right"] .im-cap-caption { justify-content: flex-end; text-align: right; }
 
 /* Slash menu (Grouped) */
 .sg-menu {
@@ -946,9 +958,6 @@ body {
 .bn-block-content[data-content-type="codeBlock"]:has(> .artifact-preview[data-split]) .artifact-code-toggle { display: none; }
 .fn-ref[data-missing] { font: 0.86em var(--mono); vertical-align: baseline; color: var(--ink-muted); }
 .fn-note-n { min-width: 1.9em; text-align: right; padding-right: 2px; }
-/* Images: room between consecutive ones; very tall images stop at most of a screen (lightbox shows them whole). */
-.im { margin-block: 6px; }
-.im img { max-height: min(80vh, 960px); width: auto; object-fit: contain; }
 /* A wide equation scrolls; the fade says there is more. */
 .artifact-preview-out[data-overflow]:not([data-end]) {
   -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);

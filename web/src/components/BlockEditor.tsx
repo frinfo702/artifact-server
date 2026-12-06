@@ -213,7 +213,7 @@ function columnAlign(id: string, cells: any[] | undefined): Pick<TableContent, "
 const ADDED_DEFAULTS: Record<string, Record<string, unknown>> = {
   codeBlock: { view: "sheet" },
   toggleListItem: { style: "chevron" },
-  image: { href: "", darkUrl: "", view: "bare" },
+  image: { href: "", darkUrl: "", view: "bare", textAlignment: "center" },
 };
 function withoutDefaults(type: string, props: Record<string, unknown>) {
   const defaults = ADDED_DEFAULTS[type];
@@ -465,6 +465,18 @@ export function BlockEditor({
   // remark HTML turns footnotes into links that open a new tab; send it through our importer too.
   useEffect(() => {
     editor.pasteMarkdown = (md: string) => pasteMarkdown(editor, md, coreBlocksToBn);
+    // Paste, drop and the slash menu turn the empty paragraph into the image, and BlockNote keeps the
+    // paragraph's attrs: its textAlignment "left" would override the image's centred default.
+    const updateBlock = editor.updateBlock.bind(editor);
+    editor.updateBlock = ((ref: any, update: any) => {
+      const from = editor.getBlock(ref)?.type;
+      if (update?.type === "image" && from !== "image" && update.props?.textAlignment === undefined)
+        update = { ...update, props: { ...update.props, textAlignment: "center" } };
+      return updateBlock(ref, update);
+    }) as typeof editor.updateBlock;
+    return () => {
+      editor.updateBlock = updateBlock;
+    };
   }, [editor]);
 
   // Footnote numbers and texts, shared by refs and notes; recomputed whenever the doc changes.
@@ -605,6 +617,8 @@ export function BlockEditor({
   const keepSelection = useCallback(() => {
     const sel = getSelection();
     if (!sel?.rangeCount || sel.isCollapsed || !CSS.highlights) return;
+    // A selected image (a node selection) already has its outline; the highlight would paint over it.
+    if ("node" in editor.prosemirrorState.selection) return;
     CSS.highlights.set("kept-selection", new Highlight(sel.getRangeAt(0).cloneRange()));
     editor.domElement?.addEventListener("focus", releaseSelection, { once: true });
   }, [editor, releaseSelection]);
@@ -674,6 +688,22 @@ export function BlockEditor({
       </FormattingToolbar>
     );
   }, [canComment, editor, extractCurrentAnchor, keepSelection, releaseSelection]);
+  // BlockNote follows a block's alignment only when its default is "left"; images default to centre.
+  const toolbarPlacement = useEditorState({
+    editor,
+    selector: ({ editor }) => {
+      const a = (editor.getTextCursorPosition().block.props as { textAlignment?: string })
+        .textAlignment;
+      return (a === "center" ? "top" : a === "right" ? "top-end" : "top-start") as
+        | "top"
+        | "top-end"
+        | "top-start";
+    },
+  });
+  const toolbarOptions = useMemo(
+    () => ({ useFloatingOptions: { placement: toolbarPlacement } }),
+    [toolbarPlacement],
+  );
   const ToolbarHost = useCallback(
     () => (
       <div className="artifact-floating-toolbar-wrap">
@@ -768,7 +798,10 @@ export function BlockEditor({
             />
           )}
           <div className="artifact-toolbar-host">
-            <FormattingToolbarController formattingToolbar={ToolbarHost} />
+            <FormattingToolbarController
+              formattingToolbar={ToolbarHost}
+              floatingUIOptions={toolbarOptions}
+            />
           </div>
           <SuggestionMenuController triggerCharacter="@" getItems={getMentionItems} />
           {editable && (

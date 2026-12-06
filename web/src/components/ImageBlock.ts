@@ -114,6 +114,7 @@ function readView(props: Record<string, any>): HTMLElement {
   const width = Number(props.previewWidth) || undefined;
   const root = el("div", "im im-lightbox");
   root.contentEditable = "false";
+  root.dataset.align = String(props.textAlignment || "center");
 
   // With an href the image links there and names the site on hover; otherwise it zooms.
   const img = image(src, alt, width, () => {
@@ -168,6 +169,7 @@ export function ImageBlock() {
   propSchema.href = { default: "" };
   propSchema.darkUrl = { default: "" }; // kept for round-trips; the app has no dark theme yet
   propSchema.view = { default: "bare", values: BLOCK_VIEWS.imageView };
+  propSchema.textAlignment = { ...propSchema.textAlignment, default: "center" };
 
   const render = spec.implementation.render;
   spec.implementation.render = function (...args) {
