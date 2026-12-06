@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Actor } from "@artifact/core";
 import { D1CatalogStore } from "../adapters/d1-catalog.js";
+import { R2BlobStore } from "../adapters/r2-blobs.js";
 import { authenticateMcp } from "../auth.js";
 import { publishDesign, readDesign } from "../design.js";
 import { createDoc, patchDoc, readDoc, roomJson, setFocus } from "../doc-service.js";
@@ -12,6 +13,22 @@ interface ToolDef {
   description: string;
   inputSchema: Record<string, unknown>;
   run: (env: Env, actor: Actor, args: Record<string, unknown>) => Promise<unknown>;
+  /** run returns MCP content blocks as-is instead of a value to JSON-encode. */
+  rawContent?: true;
+}
+
+// The image types Claude accepts. Its 5 MB cap applies to the base64 text, so 3/4 of that raw.
+const IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+const MAX_IMAGE_BYTES = (5 * 1024 * 1024 * 3) / 4;
+// SVG goes back as text (agents read it as XML); past this it would swamp the context.
+const MAX_SVG_BYTES = 256 * 1024;
+
+function base64(bytes: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin);
 }
 
 const WORKFLOW =
@@ -310,6 +327,45 @@ const TOOLS: Record<string, ToolDef> = {
     run: async (env, _actor, args) =>
       publishDesign(env, args as Parameters<typeof publishDesign>[1]),
   },
+  read_image: {
+    description:
+      "Fetch an image stored on this server so you can see it. Pass the url an image block shows in read_doc " +
+      "(e.g. /api/blobs/<sha256>) or the bare sha256. Returns the image itself for JPEG, PNG, GIF and WebP " +
+      "(at most 3.75 MiB), or the SVG source as text (at most 256 KiB).",
+    inputSchema: {
+      type: "object",
+      properties: { url: { type: "string" } },
+      required: ["url"],
+    },
+    rawContent: true,
+    run: async (env, _actor, args) => {
+      const url = String(args.url ?? "");
+      const sha = /(?:^|\/api\/blobs\/)([0-9a-f]{64})(?:[?#]|$)/.exec(url)?.[1];
+      if (!sha) {
+        throw new Error(
+          `not an image stored on this server: ${url} (expected /api/blobs/<sha256>)`,
+        );
+      }
+      const obj = await new R2BlobStore(env.BLOBS).get(sha);
+      if (!obj) throw new Error(`blob not found: ${sha}`);
+      const type = obj.contentType.split(";")[0].trim().toLowerCase();
+      const svg = type === "image/svg+xml";
+      if (!svg && !IMAGE_TYPES.includes(type)) {
+        throw new Error(
+          `blob ${sha} is ${obj.contentType}, not a JPEG, PNG, GIF, WebP or SVG image`,
+        );
+      }
+      const max = svg ? MAX_SVG_BYTES : MAX_IMAGE_BYTES;
+      if (obj.size > max) {
+        throw new Error(`image is ${obj.size} bytes, over the ${max} byte limit`);
+      }
+      const res = new Response(obj.body);
+      if (svg) return [{ type: "text", text: await res.text() }];
+      return [
+        { type: "image", data: base64(new Uint8Array(await res.arrayBuffer())), mimeType: type },
+      ];
+    },
+  },
   read_design: {
     description: "Read a kind='design' artifact metadata and file.",
     inputSchema: {
@@ -382,7 +438,7 @@ export function createMcpRouter() {
           (msg.params?.arguments as Record<string, unknown>) ?? {},
         );
         return ok({
-          content: [{ type: "text", text: JSON.stringify(result) }],
+          content: def.rawContent ? result : [{ type: "text", text: JSON.stringify(result) }],
           isError: false,
         });
       } catch (e) {

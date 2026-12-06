@@ -33,14 +33,29 @@ async function mcp(name: string, args: Record<string, unknown>, actor = "agent:c
   });
   expect(res.status).toBe(200);
   const rpc = (await res.json()) as {
-    result: { isError: boolean; content: { text: string }[] };
+    result: {
+      isError: boolean;
+      content: { type: string; text: string; data: string; mimeType: string }[];
+    };
   };
+  const { isError, content } = rpc.result;
   return {
-    isError: rpc.result.isError,
-    payload: rpc.result.isError
-      ? rpc.result.content[0].text
-      : JSON.parse(rpc.result.content[0].text),
+    isError,
+    content,
+    // Parsed on access: tools like read_image return content that is not JSON.
+    get payload() {
+      return isError ? content[0].text : JSON.parse(content[0].text);
+    },
   };
+}
+
+async function uploadBlob(body: BodyInit, contentType: string) {
+  const res = await fetch(`${BASE}/api/blobs`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": contentType },
+    body,
+  });
+  return ((await res.json()) as { url: string }).url;
 }
 
 describe("Artifact Server v2 E2E (Workers + DocRoom DO + D1 + R2)", () => {
@@ -621,5 +636,29 @@ describe("Artifact Server v2 E2E (Workers + DocRoom DO + D1 + R2)", () => {
     expect(r.status).toBe(200);
     expect(r.headers.get("content-security-policy")).toMatch(/^sandbox/);
     expect(await r.text()).toContain("Hello Design");
+  });
+
+  it("returns a stored image to agents via read_image", async () => {
+    const png = Uint8Array.from(
+      atob(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      ),
+      (ch) => ch.charCodeAt(0),
+    );
+    const read = await mcp("read_image", { url: await uploadBlob(png, "image/png") });
+    expect(read.isError).toBe(false);
+    expect(read.content[0]).toMatchObject({ type: "image", mimeType: "image/png" });
+    expect(Uint8Array.from(atob(read.content[0].data), (ch) => ch.charCodeAt(0))).toEqual(png);
+
+    const svgSource = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="1"/></svg>';
+    const svg = await mcp("read_image", { url: await uploadBlob(svgSource, "image/svg+xml") });
+    expect(svg.isError).toBe(false);
+    expect(svg.content[0]).toEqual({ type: "text", text: svgSource });
+
+    const notImage = await mcp("read_image", { url: await uploadBlob("hello", "text/plain") });
+    expect(notImage.isError).toBe(true);
+
+    const external = await mcp("read_image", { url: "https://example.com/cat.png" });
+    expect(external.isError).toBe(true);
   });
 });

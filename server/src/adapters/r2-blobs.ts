@@ -28,6 +28,7 @@ export class R2BlobStore implements BlobStore {
     return {
       body: obj.body,
       contentType: obj.httpMetadata?.contentType ?? "application/octet-stream",
+      size: obj.size,
     };
   }
 

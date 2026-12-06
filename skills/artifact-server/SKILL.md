@@ -1,6 +1,6 @@
 ---
 name: artifact-server
-description: Read, write and review collaborative docs and design canvases on artifact-server through its MCP tools (list_artifacts, read_doc, patch_doc, set_focus, comments, checkpoints, share, publish_design), or the `artifact` CLI from a shell. Use whenever the task touches an artifact-server doc or design - an `art_...` id, a `/a/<id>` or `/s/<token>` link, "the doc", a design doc, spec, plan or write-up the team keeps there, its comments or version history - even if the user only says "update the spec" or "answer the comments". Also use when writing a shell script, cron job, git hook or CI step that talks to artifact-server.
+description: Read, write and review collaborative docs and design canvases on artifact-server through its MCP tools (list_artifacts, read_doc, patch_doc, set_focus, comments, checkpoints, share, publish_design, read_image), or the `artifact` CLI from a shell. Use whenever the task touches an artifact-server doc or design - an `art_...` id, a `/a/<id>` or `/s/<token>` link, "the doc", a design doc, spec, plan or write-up the team keeps there, its comments or version history - even if the user only says "update the spec" or "answer the comments". Also use when writing a shell script, cron job, git hook or CI step that talks to artifact-server.
 ---
 
 # artifact-server
@@ -69,6 +69,10 @@ People leave comments anchored to blocks. To work through review feedback:
 2. For each thread, read the anchored block, make the change, then `reply_comment` saying what you did and `resolve_comment`. If you disagree or need input, reply without resolving - resolving hides the thread from the author.
 
 Use `add_comment(artifact_id, block_id, quote?, body)` to raise a question about the text instead of silently changing something you are unsure of.
+
+## Images
+
+An image block's `md` carries its URL (`/api/blobs/<sha256>`). To see the picture, call `read_image(url)`: it returns the image itself for JPEG, PNG, GIF and WebP (up to 3.75 MiB), or the SVG source as text (up to 256 KiB). It only reads images stored on this server.
 
 ## Checkpoints
 

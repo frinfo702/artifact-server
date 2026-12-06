@@ -21,7 +21,9 @@ export interface BlobStore {
     data: ArrayBuffer | Uint8Array,
     contentType?: string,
   ): Promise<{ sha256: string; size: number }>;
-  get(sha256: string): Promise<{ body: ReadableStream | ArrayBuffer; contentType: string } | null>;
+  get(
+    sha256: string,
+  ): Promise<{ body: ReadableStream | ArrayBuffer; contentType: string; size: number } | null>;
   putKey(key: string, data: string | Uint8Array): Promise<void>;
   getKey(key: string): Promise<string | null>;
 }
