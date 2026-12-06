@@ -4,15 +4,24 @@ import {
   type CheckpointMeta,
   type CommentAnchor,
   type CommentThread,
+  type Reaction,
+  type ReactionTarget,
   type ShareConfig,
   type ShareRole,
   inlinePlainText,
   orderedBlocks,
+  withReaction,
 } from "@artifact/core";
 import * as Popover from "@radix-ui/react-popover";
 import { ArrowLeft, History, Menu, MessageSquare } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type BacklinkItem, type DesignReadResult, type DocReadResult, api } from "./api";
+import {
+  type BacklinkItem,
+  type DesignReadResult,
+  type DocReadResult,
+  type ReactionChange,
+  api,
+} from "./api";
 import { BlockEditor } from "./components/BlockEditor";
 import { CommentLayer, MARGIN_GAP, MARGIN_WIDTH, useWideEnough } from "./components/Comments";
 import { CommentsPane } from "./components/CommentsPane";
@@ -62,6 +71,7 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
     blocks: [],
   });
   const [comments, setComments] = useState<CommentThread[]>([]);
+  const [blockReactions, setBlockReactions] = useState<Record<string, Reaction[]>>({});
   const [checkpoints, setCheckpoints] = useState<CheckpointMeta[]>([]);
   const [backlinks, setBacklinks] = useState<BacklinkItem[]>([]);
   const [peers, setPeers] = useState<PeerPresence[]>([]);
@@ -96,6 +106,69 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
     !isViewingCheckpoint &&
     (role === "owner" || role === "edit" || role === "comment");
   const canResolve = role === "owner" || role === "edit";
+
+  // Who the viewer reacts as: a guest's id is their name, as the share routes make it.
+  const reactor: Actor = isShare
+    ? { id: `guest:${guestName}`, name: guestName, kind: "human", color: "#0891b2" }
+    : me;
+
+  /** Rewrite one target's reactions from the latest state. */
+  const updateReactions = useCallback(
+    (type: ReactionTarget, id: string, fn: (list: Reaction[]) => Reaction[]) => {
+      if (type === "block") {
+        setBlockReactions((prev) => {
+          const { [id]: old, ...rest } = prev;
+          const next = fn(old ?? []);
+          return next.length ? { ...rest, [id]: next } : rest;
+        });
+        return;
+      }
+      setComments((prev) =>
+        prev.map((c) =>
+          type === "comment"
+            ? c.id === id
+              ? { ...c, reactions: fn(c.reactions ?? []) }
+              : c
+            : c.replies.some((r) => r.id === id)
+              ? {
+                  ...c,
+                  replies: c.replies.map((r) =>
+                    r.id === id ? { ...r, reactions: fn(r.reactions ?? []) } : r,
+                  ),
+                }
+              : c,
+        ),
+      );
+    },
+    [],
+  );
+  /** The server's word on a target: always its whole list, so it simply replaces ours. */
+  const setReactions = useCallback(
+    (ch: ReactionChange) => updateReactions(ch.target_type, ch.target_id, () => ch.reactions),
+    [updateReactions],
+  );
+
+  const onReact = async (type: ReactionTarget, targetId: string, emoji: string) => {
+    const before =
+      type === "block"
+        ? (blockReactions[targetId] ?? [])
+        : type === "comment"
+          ? (comments.find((c) => c.id === targetId)?.reactions ?? [])
+          : (comments.flatMap((c) => c.replies).find((r) => r.id === targetId)?.reactions ?? []);
+    const on = !before.some((r) => r.emoji === emoji && r.actors.some((a) => a.id === reactor.id));
+    updateReactions(type, targetId, (list) => withReaction(list, emoji, reactor, on));
+    const body = { target_type: type, target_id: targetId, emoji, on };
+    try {
+      // The result also comes as reactions_changed, in order with everyone else's. The response is
+      // not applied: arriving on another channel, it can land after a newer event and undo it.
+      await (shareToken
+        ? api.reactShare(shareToken, body, guestName)
+        : api.react(artifactId, body));
+    } catch {
+      // Undo only our own part, over whatever arrived from others meanwhile.
+      updateReactions(type, targetId, (list) => withReaction(list, emoji, reactor, !on));
+    }
+  };
 
   // Initial load (REST for checkpoint / design / metadata, plus WS for live doc)
   useEffect(() => {
@@ -135,6 +208,7 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
       if (doc.share) setShare(doc.share);
       setBlocks(doc.blocks);
       setComments(doc.comments);
+      setBlockReactions(doc.reactions ?? {});
       setCheckpoints(doc.checkpoints);
       setBacklinks(doc.backlinks ?? []);
       setDocKey(`${doc.artifact_id}:${checkpoint ?? "live"}`);
@@ -153,6 +227,7 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
             setBlocks(init.blocks);
             setExternalSignal((s) => ({ seq: s.seq + 1, blocks: init.blocks }));
             setComments(init.comments);
+            setBlockReactions(init.reactions);
             setCheckpoints(init.checkpoints);
             setPeers(init.peers);
             setRole(init.role);
@@ -186,6 +261,8 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
               setComments((prev) =>
                 prev.map((c) => (c.id === ev.comment_id ? { ...c, status: ev.status } : c)),
               );
+            } else if (ev.type === "reactions_changed") {
+              setReactions(ev);
             }
           },
           onCheckpointCreated: (cp) => {
@@ -215,7 +292,7 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
       alive = false;
       syncRef.current?.disconnect();
     };
-  }, [id, checkpoint, shareToken]);
+  }, [id, checkpoint, shareToken, setReactions]);
 
   useEffect(() => {
     if (title) document.title = title;
@@ -479,6 +556,9 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
                     setActiveComment(null);
                     setPendingAnchor(anchor);
                   }}
+                  blockReactions={blockReactions}
+                  reactorId={reactor.id}
+                  onReactBlock={(blockId, emoji) => onReact("block", blockId, emoji)}
                 />
               </main>
 
@@ -489,6 +569,9 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
                 container={pageEl}
                 column={columnEl}
                 comments={comments}
+                blockReactions={blockReactions}
+                me={reactor.id}
+                onReact={onReact}
                 pending={canComment ? pendingAnchor : null}
                 active={activeComment}
                 onActiveChange={setActiveComment}

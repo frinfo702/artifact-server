@@ -36,6 +36,7 @@ Exit codes: `0` ok, `1` error, `3` conflict (someone else changed the blocks sin
 | `add_comment` | `artifact comment-add <id> --block <blk> [--quote <text>] -m <body>` |
 | `reply_comment` | `artifact comment-reply <id> <cmt> -m <body>` |
 | `resolve_comment` | `artifact comment-resolve <id> <cmt> [--reopen]` |
+| `react` | `artifact react <id> --block\|--comment\|--reply <target> <emoji> [--off]` |
 | `set_share` | `artifact share <id> [--view\|--comment\|--edit\|--off] [--rotate]` |
 | `publish_design` | `artifact design-publish --title <t> [--id <art> --base <ver>] <files...>` |
 

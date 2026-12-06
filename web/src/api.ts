@@ -5,6 +5,8 @@ import type {
   CommentAnchor,
   CommentReply,
   CommentThread,
+  Reaction,
+  ReactionTarget,
   ShareConfig,
   ShareMode,
   ShareRole,
@@ -38,8 +40,16 @@ export interface DocReadResult {
   share?: ShareConfig;
   blocks: Block[];
   comments: CommentThread[];
+  /** Reactions on blocks, by block id. */
+  reactions: Record<string, Reaction[]>;
   checkpoints: CheckpointMeta[];
   backlinks: BacklinkItem[];
+}
+
+export interface ReactionChange {
+  target_type: ReactionTarget;
+  target_id: string;
+  reactions: Reaction[];
 }
 
 export interface DesignReadResult {
@@ -90,7 +100,7 @@ export const api = {
       body: JSON.stringify({ title, markdown }),
     }),
   read: (id: string, checkpoint?: string) => {
-    const qs = new URLSearchParams({ format: "json", include: "comments,checkpoints" });
+    const qs = new URLSearchParams({ format: "json", include: "comments,checkpoints,reactions" });
     if (checkpoint) qs.set("checkpoint", checkpoint);
     return req<ArtifactReadResult>(`/docs/${enc(id)}?${qs.toString()}`);
   },
@@ -132,6 +142,23 @@ export const api = {
     req<{ id: string; status: string }>(`/docs/${enc(id)}/comments/${enc(cid)}/resolve`, {
       method: "POST",
       body: JSON.stringify({ status }),
+    }),
+  react: (
+    id: string,
+    body: { target_type: ReactionTarget; target_id: string; emoji: string; on: boolean },
+  ) =>
+    req<ReactionChange>(`/docs/${enc(id)}/reactions`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  reactShare: (
+    token: string,
+    body: { target_type: ReactionTarget; target_id: string; emoji: string; on: boolean },
+    actor_name: string,
+  ) =>
+    req<ReactionChange>(`/share/${enc(token)}/reactions`, {
+      method: "PUT",
+      body: JSON.stringify({ ...body, actor_name }),
     }),
   setShare: (id: string, body: { mode: ShareMode; role?: ShareRole; rotate?: boolean }) =>
     req<ShareConfig>(`/docs/${enc(id)}/share`, {

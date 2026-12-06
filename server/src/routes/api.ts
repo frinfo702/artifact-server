@@ -4,7 +4,15 @@ import { D1CatalogStore } from "../adapters/d1-catalog.js";
 import { R2BlobStore } from "../adapters/r2-blobs.js";
 import { authenticateUser, parseActorHeader } from "../auth.js";
 import { publishDesign, readDesign } from "../design.js";
-import { type ReadArgs, patchDoc, readDoc, roomStub, setFocus } from "../doc-service.js";
+import {
+  type ReactArgs,
+  type ReadArgs,
+  patchDoc,
+  react,
+  readDoc,
+  roomStub,
+  setFocus,
+} from "../doc-service.js";
 import type { Env } from "../env.js";
 import { ArtifactError, ForbiddenError, NotFoundError } from "../errors.js";
 
@@ -73,7 +81,7 @@ export function createApiRouter() {
     const res = await callRoom(
       c.env,
       hit.artifact_id,
-      "/read?format=json&include=comments,checkpoints",
+      "/read?format=json&include=comments,checkpoints,reactions",
     );
     if (!res.ok) return c.json({ error: "document not found" }, res.status as 404);
     const data = (await res.json()) as Record<string, unknown>;
@@ -163,6 +171,24 @@ export function createApiRouter() {
       method: "POST",
       body: JSON.stringify({ body: body.body, actor }),
     });
+  });
+
+  api.put("/share/:token/reactions", async (c) => {
+    const catalog = new D1CatalogStore(c.env.DB);
+    const hit = await catalog.resolveShareToken(c.req.param("token"));
+    if (!hit || hit.kind !== "doc") return c.json({ error: "share link not found" }, 404);
+    if (hit.share_role === "view") {
+      throw new ForbiddenError("this share link is view-only");
+    }
+    const body = (await c.req.json()) as ReactArgs & { actor_name?: string };
+    // The same name-based id as a guest's comments, so the page can tell which reactions are theirs.
+    const actor: Actor = {
+      id: `guest:${body.actor_name || "commenter"}`,
+      name: body.actor_name || "Guest",
+      kind: "human",
+      color: "#0891b2",
+    };
+    return c.json(await react(c.env, actor, hit.artifact_id, body));
   });
 
   // --- Authenticated owner / agent routes ---
@@ -260,6 +286,10 @@ export function createApiRouter() {
 
   api.post("/docs/:id/edits", async (c) =>
     c.json(await patchDoc(c.env, c.get("actor"), c.req.param("id"), await c.req.json())),
+  );
+
+  api.put("/docs/:id/reactions", async (c) =>
+    c.json(await react(c.env, c.get("actor"), c.req.param("id"), await c.req.json())),
   );
 
   api.post("/docs/:id/focus", async (c) =>

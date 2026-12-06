@@ -4,7 +4,7 @@ import { D1CatalogStore } from "../adapters/d1-catalog.js";
 import { R2BlobStore } from "../adapters/r2-blobs.js";
 import { authenticateMcp } from "../auth.js";
 import { publishDesign, readDesign } from "../design.js";
-import { createDoc, patchDoc, readDoc, roomJson, setFocus } from "../doc-service.js";
+import { createDoc, patchDoc, react, readDoc, roomJson, setFocus } from "../doc-service.js";
 import type { Env } from "../env.js";
 
 const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
@@ -75,8 +75,9 @@ const TOOLS: Record<string, ToolDef> = {
       "Read a doc as blocks with stable ids (format 'compact': one inline-Markdown md per block). " +
       "Narrow it with outline (headings only, with each section's block_count), section (a heading id: that heading " +
       "and everything under it), from_block_id/to_block_id (an inclusive range) or query (blocks whose text contains it). " +
-      "since_rev lists which blocks changed after that rev and who changed them. Comments and checkpoints are left out " +
-      `unless named in include. ${WORKFLOW}`,
+      "since_rev lists which blocks changed after that rev and who changed them. Comments, checkpoints and reactions " +
+      "(emoji on blocks, by block id) are left out unless named in include. " +
+      WORKFLOW,
     inputSchema: {
       type: "object",
       properties: {
@@ -88,7 +89,10 @@ const TOOLS: Record<string, ToolDef> = {
         to_block_id: { type: "string" },
         query: { type: "string" },
         since_rev: { type: "integer" },
-        include: { type: "array", items: { type: "string", enum: ["comments", "checkpoints"] } },
+        include: {
+          type: "array",
+          items: { type: "string", enum: ["comments", "checkpoints", "reactions"] },
+        },
         checkpoint_id: { type: "string" },
       },
       required: ["artifact_id"],
@@ -223,7 +227,8 @@ const TOOLS: Record<string, ToolDef> = {
       }),
   },
   list_comments: {
-    description: "List block-anchored comment threads on a document.",
+    description:
+      "List block-anchored comment threads on a document, with the emoji reactions on each message.",
     inputSchema: {
       type: "object",
       properties: {
@@ -275,6 +280,24 @@ const TOOLS: Record<string, ToolDef> = {
         method: "POST",
         body: JSON.stringify({ body: args.body, actor }),
       }),
+  },
+  react: {
+    description:
+      "Add an emoji reaction to a block, a comment (a thread's first message, by its cmt_ id) or a reply " +
+      "(rep_ id), or remove yours with on: false. Idempotent. Use it to acknowledge without writing: 👀 on a " +
+      "comment when you start on it, 👍 to agree. Returns the target's reactions.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        artifact_id: { type: "string" },
+        target_type: { type: "string", enum: ["block", "comment", "reply"] },
+        target_id: { type: "string" },
+        emoji: { type: "string", description: "One emoji, e.g. 👍" },
+        on: { type: "boolean", default: true },
+      },
+      required: ["artifact_id", "target_type", "target_id", "emoji"],
+    },
+    run: (env, actor, args) => react(env, actor, String(args.artifact_id), args),
   },
   resolve_comment: {
     description: "Resolve (or reopen) a comment thread.",

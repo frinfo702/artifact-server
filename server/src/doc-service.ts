@@ -11,6 +11,7 @@ import {
   EditError,
   blocksToCompact,
   editsToOps,
+  isReactionEmoji,
   newId,
   opBlockIds,
   outlineOf,
@@ -98,11 +99,18 @@ export async function readDoc(env: Env, id: string, args: ReadArgs) {
   const data = await roomJson(env, id, `/read?${qs.toString()}`);
 
   const blocks = data.blocks as CompactBlock[];
+  const picked = narrowing ? asInvalid(() => selectBlocks(blocks, args)) : blocks;
   if (args.outline) {
-    data.outline = outlineOf(asInvalid(() => selectBlocks(blocks, args)));
+    data.outline = outlineOf(picked);
     delete data.blocks;
   } else if (narrowing) {
-    data.blocks = asInvalid(() => selectBlocks(blocks, args));
+    data.blocks = picked;
+  }
+  if (narrowing && data.reactions) {
+    const all = data.reactions as Record<string, unknown>;
+    data.reactions = Object.fromEntries(
+      picked.filter((b) => all[b.id]).map((b) => [b.id, all[b.id]]),
+    );
   }
   const backlinks = await new D1CatalogStore(env.DB).getBacklinks(id);
   return { ...data, backlinks };
@@ -180,5 +188,37 @@ export async function setFocus(env: Env, actor: Actor, id: string, args: FocusAr
   return roomJson(env, id, "/focus", {
     method: "POST",
     body: JSON.stringify({ actor, block_ids: blockIds, ttl_ms: ttl * 1000 }),
+  });
+}
+
+export interface ReactArgs {
+  target_type?: unknown;
+  target_id?: unknown;
+  emoji?: unknown;
+  on?: unknown;
+}
+
+/** Add (on, the default) or remove the actor's emoji on a block, comment or reply. Idempotent.
+ *  Returns the target's reactions as they now are. */
+export async function react(env: Env, actor: Actor, id: string, args: ReactArgs) {
+  const type = String(args.target_type);
+  if (!["block", "comment", "reply"].includes(type)) {
+    throw new ArtifactError("target_type must be block, comment or reply");
+  }
+  if (typeof args.target_id !== "string" || !args.target_id) {
+    throw new ArtifactError("target_id is required");
+  }
+  const emoji = String(args.emoji ?? "");
+  if (!isReactionEmoji(emoji))
+    throw new ArtifactError(`not a single emoji: ${JSON.stringify(emoji)}`);
+  return roomJson(env, id, "/reactions", {
+    method: "PUT",
+    body: JSON.stringify({
+      target_type: type,
+      target_id: args.target_id,
+      emoji,
+      on: args.on !== false,
+      actor,
+    }),
   });
 }
