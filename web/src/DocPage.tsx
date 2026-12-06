@@ -367,8 +367,11 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
 
       {/* Main body. The outline and the side panes float over it, so the doc never moves.
           overflow-clip, not hidden: nothing may scroll this box, not even scrollIntoView
-          reaching for a row in the closed (off-screen) pane. */}
-      <div className="relative flex-1 overflow-clip">
+          reaching for a row in the closed (off-screen) pane. min-h-0: clip is not a scroll
+          container, so without it this box grows to the doc and the whole page scrolls instead
+          of the column inside. The stable gutter keeps the scrollbar's arrival from re-flowing
+          the text. */}
+      <div className="relative min-h-0 flex-1 overflow-clip">
         {kind === "doc" && (headings.length > 0 || backlinks.length > 0) && (
           <Popover.Root open={outlineOpen} onOpenChange={setOutlineOpen}>
             <Popover.Trigger asChild>
@@ -431,7 +434,7 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
           </Popover.Root>
         )}
 
-        <div ref={setScrollEl} className="h-full overflow-y-auto">
+        <div ref={setScrollEl} className="h-full overflow-y-auto [scrollbar-gutter:stable]">
           {kind === "doc" ? (
             <div
               ref={setPageEl}

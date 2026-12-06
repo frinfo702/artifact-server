@@ -543,9 +543,11 @@ export function BlockEditor({
       // An agent's range pulses while it works, so people can tell it is live and keep out.
       const pulse =
         p.actor.kind === "agent" ? " animation: peer-pulse 1.6s ease-in-out infinite;" : "";
+      // Room for the bar on the left, given back with a negative margin: the text keeps its
+      // width, so a cursor arriving in or leaving a block never re-wraps its lines.
       for (const id of p.blockIds) {
         rules.push(
-          `${outer(id)} { box-shadow: inset 2px 0 0 ${color}; padding-left: 10px;${pulse} }`,
+          `${outer(id)} { box-shadow: inset 2px 0 0 ${color}; padding-left: 10px; margin-left: -10px;${pulse} }`,
         );
       }
       const first = outer(p.blockIds[0]);

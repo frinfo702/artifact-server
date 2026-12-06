@@ -858,20 +858,8 @@ body {
 .bn-toggle-wrapper[data-show-children="true"] ~ .artifact-peek-more,
 .bn-block:not(:has(> .bn-block-group)) .artifact-peek-more { display: none; }
 
-/* Images (read mode): bare, lightbox, captioned. */
+/* Images (read mode): every image is a lightbox (click to zoom), with its caption below. */
 .im img { display: block; max-width: 100%; height: auto; border-radius: 6px; }
-.im-bare-link, .im-cap-link { display: inline-block; max-width: 100%; border-radius: 6px; text-decoration: none !important; }
-.im-bare-link:focus-visible, .im-cap-link:focus-visible, .im-lb-link:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-.im-bare-link img { transition: box-shadow 150ms ease-out; }
-@media (hover: hover) and (pointer: fine) {
-  .im-bare-link:hover img { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.18), 0 0 0 4px rgba(0, 0, 0, 0.04); }
-}
-.im-broken {
-  display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
-  padding: 4px 10px; border: 1px dashed rgba(0, 0, 0, 0.2); border-radius: 6px;
-  font-size: 14px; color: var(--ink-muted); overflow-wrap: anywhere;
-}
-.im-broken svg { flex-shrink: 0; }
 .im-lb-trigger {
   display: inline-block; max-width: 100%; padding: 0; border: 0; border-radius: 6px;
   background: none; cursor: zoom-in; transition: transform 160ms var(--ease-out);
@@ -921,24 +909,6 @@ body {
 }
 .im-cap { margin: 0; }
 .im-cap-caption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-top: 6px; font-size: 13px; line-height: 1.45; color: var(--ink-muted); overflow-wrap: anywhere; }
-.im-cap-domain { display: inline-flex; align-items: center; gap: 2px; color: inherit !important; text-decoration: none !important; transition: color 150ms ease-out; }
-@media (hover: hover) and (pointer: fine) { .im-cap-domain:hover { color: var(--ink) !important; } }
-.im-cap-domain:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; border-radius: 3px; }
-.im-cap-failed { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 6px; background: #f3f3f1; font-size: 13px; color: var(--ink-muted); }
-.im-cap-retry {
-  display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 6px; margin-left: -2px;
-  border: 0; border-radius: 6px; background: transparent; cursor: pointer;
-  font: 500 13px / 1 var(--sans); color: var(--ink);
-  transition: background-color 150ms ease-out, transform 120ms var(--ease-out);
-}
-.im-cap-retry:active { transform: scale(0.96); }
-.im-cap-retry:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-@media (hover: hover) and (pointer: fine) { .im-cap-retry:hover { background: rgba(0, 0, 0, 0.05); } }
-/* Edit mode: the read-mode look is picked from a control on the image. */
-.bn-block-content[data-content-type="image"] { position: relative; }
-.im-view-seg { position: absolute; top: 8px; right: 8px; z-index: 1; background: rgba(255, 255, 255, 0.92); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08); opacity: 0; transition: opacity 150ms ease-out; }
-.bn-block-content[data-content-type="image"]:is(:hover, :focus-within) .im-view-seg, .im-view-seg:focus-within { opacity: 1; }
-@media (hover: none) { .im-view-seg { opacity: 1; } }
 
 /* Slash menu (Grouped) */
 .sg-menu {
