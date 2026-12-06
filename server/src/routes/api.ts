@@ -182,9 +182,11 @@ export function createApiRouter() {
     }
     const body = (await c.req.json()) as ReactArgs & { actor_name?: string };
     // The same name-based id as a guest's comments, so the page can tell which reactions are theirs.
+    // The page trims and falls back the same way (DocPage guestKey).
+    const name = body.actor_name?.trim() || "commenter";
     const actor: Actor = {
-      id: `guest:${body.actor_name || "commenter"}`,
-      name: body.actor_name || "Guest",
+      id: `guest:${name}`,
+      name,
       kind: "human",
       color: "#0891b2",
     };

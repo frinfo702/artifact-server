@@ -107,10 +107,14 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
     (role === "owner" || role === "edit" || role === "comment");
   const canResolve = role === "owner" || role === "edit";
 
-  // Who the viewer reacts as: a guest's id is their name, as the share routes make it.
+  // Who the viewer reacts as. A guest is guest:<name>; the name is sent as is, so the server
+  // builds the same id (it falls back to "commenter" the same way when the name is blank).
+  const guestKey = guestName.trim() || "commenter";
   const reactor: Actor = isShare
-    ? { id: `guest:${guestName}`, name: guestName, kind: "human", color: "#0891b2" }
+    ? { id: `guest:${guestKey}`, name: guestKey, kind: "human", color: "#0891b2" }
     : me;
+  // Block reactions show only beside the column, so only that layout offers adding one.
+  const layerMode = wide && (!drawer || clearOfPane) ? "margin" : "inline";
 
   /** Rewrite one target's reactions from the latest state. */
   const updateReactions = useCallback(
@@ -161,9 +165,7 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
     try {
       // The result also comes as reactions_changed, in order with everyone else's. The response is
       // not applied: arriving on another channel, it can land after a newer event and undo it.
-      await (shareToken
-        ? api.reactShare(shareToken, body, guestName)
-        : api.react(artifactId, body));
+      await (shareToken ? api.reactShare(shareToken, body, guestKey) : api.react(artifactId, body));
     } catch {
       // Undo only our own part, over whatever arrived from others meanwhile.
       updateReactions(type, targetId, (list) => withReaction(list, emoji, reactor, !on));
@@ -558,14 +560,18 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
                   }}
                   blockReactions={blockReactions}
                   reactorId={reactor.id}
-                  onReactBlock={(blockId, emoji) => onReact("block", blockId, emoji)}
+                  onReactBlock={
+                    layerMode === "margin"
+                      ? (blockId, emoji) => onReact("block", blockId, emoji)
+                      : undefined
+                  }
                 />
               </main>
 
               {wide && <div className="shrink-0" style={{ width: MARGIN_WIDTH }} />}
 
               <CommentLayer
-                mode={wide && (!drawer || clearOfPane) ? "margin" : "inline"}
+                mode={layerMode}
                 container={pageEl}
                 column={columnEl}
                 comments={comments}
