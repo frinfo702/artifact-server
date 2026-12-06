@@ -9,6 +9,8 @@ interface CommentsPaneProps {
   /** In document order. */
   comments: CommentThread[];
   active: string | null;
+  /** Off screen (closed) the pane stays mounted, and must not scroll anything. */
+  open: boolean;
   canResolve: boolean;
   onJump: (c: CommentThread) => void;
   onSetStatus: (id: string, status: "open" | "resolved") => void;
@@ -24,10 +26,10 @@ export function CommentsPane(p: CommentsPaneProps) {
   };
   const list = p.comments.filter((c) => c.status === tab);
 
-  // A thread opened from the doc follows into view here too.
+  // A thread opened from the doc follows into view here too, and is in view when the pane opens.
   useEffect(() => {
-    if (p.active) rows.current[p.active]?.scrollIntoView({ block: "nearest" });
-  }, [p.active]);
+    if (p.open && p.active) rows.current[p.active]?.scrollIntoView({ block: "nearest" });
+  }, [p.active, p.open]);
 
   return (
     <aside

@@ -5,6 +5,7 @@
 import type { Actor, CommentAnchor, CommentThread, Reaction, ReactionTarget } from "@artifact/core";
 import { ArrowUp, Check } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { ReactionBar } from "./Reactions";
 
 export const MARGIN_WIDTH = 300;
@@ -237,7 +238,7 @@ function ComposeBox(p: {
             p.onEscape();
           }
         }}
-        className="max-h-40 min-h-[22px] flex-1 resize-none border-0 bg-transparent p-0 text-[13px] leading-relaxed text-neutral-900 outline-none placeholder:text-neutral-400"
+        className="max-h-40 min-h-[22px] flex-1 resize-none border-0 bg-transparent p-0 text-[13px] leading-relaxed text-neutral-900 outline-none placeholder:text-neutral-400 [scrollbar-width:none]"
       />
       <button
         type="button"
@@ -632,6 +633,97 @@ function CardBody({
   );
 }
 
+/** Room kept between the open card's bottom edge and the screen's: the page's own bottom padding
+ *  (py-12). Cards bring this much scroll area below themselves too (useScrollFloor). */
+const CARD_ROOM = 48;
+
+function scrollParent(el: HTMLElement) {
+  let s = el.parentElement;
+  while (s && !/auto|scroll/.test(getComputedStyle(s).overflowY)) s = s.parentElement;
+  return s;
+}
+
+/** The scroll area the floating cards add below the doc, marked by one spacer at `extent()` (the
+ *  lowest card's bottom plus CARD_ROOM, in the cards' offset parent). It grows at once. It gives
+ *  room back only below the screen, the rest as the reader scrolls up: shrunk under the view (a
+ *  card closing or re-packing upward while the reader is at the end), the browser would clamp the
+ *  scroll and the whole doc would jump. Written to the spacer's style, so scrolling never renders. */
+function useScrollFloor(extent: () => number) {
+  const spacer = useRef<HTMLDivElement>(null);
+  const want = useRef(extent);
+  want.current = extent;
+  const fit = useRef(() => {});
+  useLayoutEffect(() => {
+    const el = spacer.current;
+    const s = el && scrollParent(el);
+    if (!el || !s) return;
+    fit.current = () => {
+      const box = el.offsetParent;
+      const now = el.offsetTop;
+      const target = want.current();
+      if (!box || target === now) return;
+      if (target > now) {
+        el.style.top = `${target}px`;
+        return;
+      }
+      // Room to give back: only now is the view worth measuring (a scroll handler, so read sparingly).
+      const view = s.getBoundingClientRect().bottom - box.getBoundingClientRect().top;
+      const next = Math.max(target, Math.min(now, Math.ceil(view)));
+      if (next !== now) el.style.top = `${next}px`;
+    };
+    const onScroll = () => fit.current();
+    s.addEventListener("scroll", onScroll, { passive: true });
+    return () => s.removeEventListener("scroll", onScroll);
+  }, []);
+  useLayoutEffect(() => fit.current());
+  return (
+    <div
+      key="scroll-floor"
+      ref={spacer}
+      aria-hidden
+      // top is fit's alone (written to the style): React holding it too could reset it.
+      className="pointer-events-none absolute top-0 left-0 h-px w-px"
+    />
+  );
+}
+
+/** The open card's bottom edge never touches the screen's. On opening a card on the last lines,
+ *  and while it grows (a long draft, a new reply), the doc glides with it: the smooth scroll starts
+ *  in the frame the card grows and catches up in about 60ms, CARD_ROOM taking up the slack meanwhile.
+ *  Not an instant scroll: the whole doc jumping a line at a time reads as a stutter. `get` gives the
+ *  card and its top within its offset parent, as laid out: a transform mid-glide (the margin
+ *  stack's re-pack, the inline card's pop) would put a measured edge somewhere it is not staying. */
+function useKeepClear(key: string | null, get: () => { el: HTMLElement; top: number } | null) {
+  const latest = useRef(get);
+  latest.current = get;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-observe only when another card opens
+  useLayoutEffect(() => {
+    const first = latest.current();
+    const s = first && scrollParent(first.el);
+    if (!first || !s) return;
+    const keep = () => {
+      const g = latest.current();
+      const box = g?.el.offsetParent;
+      if (!g || !box) return;
+      const view = s.getBoundingClientRect();
+      const top = box.getBoundingClientRect().top + g.top;
+      // Its top off screen: the reader is elsewhere (or the doc is gliding to it); leave the scroll be.
+      if (top < view.top || top > view.bottom) return;
+      // Never past the point where its top would leave the screen.
+      const by = Math.min(top + g.el.offsetHeight + CARD_ROOM - view.bottom, top - view.top - 16);
+      if (by <= 0) return;
+      // Glide, even for one typed line: the whole doc jumping in one frame reads as a stutter, and
+      // the 48px of room absorbs a line while the glide catches up. Native smooth scroll starts this
+      // frame and runs on the compositor; a new line mid-glide retargets it from where it is.
+      const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      s.scrollBy({ top: by, behavior: still ? "instant" : "smooth" });
+    };
+    const ro = new ResizeObserver(keep);
+    ro.observe(first.el);
+    return () => ro.disconnect();
+  }, [key]);
+}
+
 /** Every open thread as a card in the right margin, level with its text. */
 function MarginCards(p: ViewProps) {
   const [heights, setHeights] = useState<Record<string, number>>({});
@@ -673,7 +765,9 @@ function MarginCards(p: ViewProps) {
     const ro = new ResizeObserver(() => {
       const next: Record<string, number> = {};
       for (const [id, el] of Object.entries(els.current)) if (el) next[id] = el.offsetHeight;
-      setHeights((h) => (JSON.stringify(h) === JSON.stringify(next) ? h : next));
+      // In this frame: left to React's scheduler, the re-pack lands a frame late, and a card that
+      // just grew covers its neighbour for that frame before the neighbour glides away.
+      flushSync(() => setHeights((h) => (JSON.stringify(h) === JSON.stringify(next) ? h : next)));
     });
     for (const el of Object.values(els.current)) if (el) ro.observe(el);
     return () => ro.disconnect();
@@ -697,9 +791,41 @@ function MarginCards(p: ViewProps) {
     y = tops[it.id] - STACK_GAP;
   }
 
-  return items.map(({ id, thread, block }) => {
-    const isFocus = id === focus;
-    if (block)
+  useKeepClear(focus, () => {
+    const el = focus ? els.current[focus] : null;
+    return el && focus ? { el, top: tops[focus] } : null;
+  });
+  const floor = useScrollFloor(() =>
+    items.reduce((m, it) => Math.max(m, tops[it.id] + h(it.id) + CARD_ROOM), 0),
+  );
+
+  return [
+    floor,
+    ...items.map(({ id, thread, block }) => {
+      const isFocus = id === focus;
+      if (block)
+        return (
+          <div
+            key={id}
+            ref={(el) => {
+              els.current[id] = el;
+            }}
+            className="comment-slot absolute top-0"
+            data-ready={ready ? "" : undefined}
+            style={{
+              left: p.cols.right + MARGIN_GAP,
+              width: MARGIN_WIDTH,
+              transform: `translate3d(0, ${tops[id]}px, 0)`,
+            }}
+          >
+            <ReactionBar
+              reactions={p.blockReactions[block] ?? []}
+              me={p.me}
+              readOnly={!p.canComment}
+              onToggle={(e) => p.onReact("block", block, e)}
+            />
+          </div>
+        );
       return (
         <div
           key={id}
@@ -711,48 +837,27 @@ function MarginCards(p: ViewProps) {
           style={{
             left: p.cols.right + MARGIN_GAP,
             width: MARGIN_WIDTH,
-            transform: `translate3d(0, ${tops[id]}px, 0)`,
+            transform: `translate3d(${isFocus ? -12 : 0}px, ${tops[id]}px, 0)`,
+            zIndex: isFocus ? 2 : 1,
           }}
         >
-          <ReactionBar
-            reactions={p.blockReactions[block] ?? []}
-            me={p.me}
-            readOnly={!p.canComment}
-            onToggle={(e) => p.onReact("block", block, e)}
-          />
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: the card's click is a shortcut; its controls are buttons */}
+          {/* biome-ignore lint/a11y/useKeyWithClickEvents: same */}
+          <div
+            data-comment-card
+            data-active={isFocus ? "" : undefined}
+            data-hot={p.hovered === id ? "" : undefined}
+            className={`comment-card relative p-3.5 ${thread ? "cursor-pointer" : "comment-enter-side"}`}
+            onClick={() => thread && !isFocus && p.onActiveChange(id)}
+            onPointerEnter={() => p.setHovered(id)}
+            onPointerLeave={() => p.setHovered(null)}
+          >
+            <CardBody id={id} thread={thread} expanded={isFocus} p={p} />
+          </div>
         </div>
       );
-    return (
-      <div
-        key={id}
-        ref={(el) => {
-          els.current[id] = el;
-        }}
-        className="comment-slot absolute top-0"
-        data-ready={ready ? "" : undefined}
-        style={{
-          left: p.cols.right + MARGIN_GAP,
-          width: MARGIN_WIDTH,
-          transform: `translate3d(${isFocus ? -12 : 0}px, ${tops[id]}px, 0)`,
-          zIndex: isFocus ? 2 : 1,
-        }}
-      >
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: the card's click is a shortcut; its controls are buttons */}
-        {/* biome-ignore lint/a11y/useKeyWithClickEvents: same */}
-        <div
-          data-comment-card
-          data-active={isFocus ? "" : undefined}
-          data-hot={p.hovered === id ? "" : undefined}
-          className={`comment-card p-3.5 ${thread ? "cursor-pointer" : "comment-enter-side"}`}
-          onClick={() => thread && !isFocus && p.onActiveChange(id)}
-          onPointerEnter={() => p.setHovered(id)}
-          onPointerLeave={() => p.setHovered(null)}
-        >
-          <CardBody id={id} thread={thread} expanded={isFocus} p={p} />
-        </div>
-      </div>
-    );
-  });
+    }),
+  ];
 }
 
 /** Narrow pages: each block's reactions sit just under its text, in room a style rule makes
@@ -793,24 +898,33 @@ function InlineCard(p: ViewProps) {
   const id = p.pending ? "pending" : p.active;
   const g = id ? p.geo[id] : undefined;
   const thread = p.open.find((c) => c.id === id);
-  if (!id || !g || (id !== "pending" && !thread)) return null;
+  const el = useRef<HTMLDivElement>(null);
+  useKeepClear(id, () => (el.current ? { el: el.current, top: el.current.offsetTop } : null));
+  const floor = useScrollFloor(() =>
+    el.current ? el.current.offsetTop + el.current.offsetHeight + CARD_ROOM : 0,
+  );
+  if (!id || !g || (id !== "pending" && !thread)) return floor;
   const width = Math.min(INLINE_WIDTH, p.cols.right - p.cols.left);
   // Start at the quote's first character, but never hang past the column.
   const left = Math.max(p.cols.left, Math.min(g.left - 14, p.cols.right - width));
   return (
-    <div
-      key={id}
-      data-comment-card
-      data-active=""
-      className="comment-card comment-enter-pop absolute z-20 p-3.5"
-      style={{
-        top: g.bottom + 8,
-        left,
-        width,
-        transformOrigin: `${Math.max(16, g.left - left)}px 0`,
-      }}
-    >
-      <CardBody id={id} thread={thread} expanded p={p} />
-    </div>
+    <>
+      {floor}
+      <div
+        key={id}
+        ref={el}
+        data-comment-card
+        data-active=""
+        className="comment-card comment-enter-pop absolute z-20 p-3.5"
+        style={{
+          top: g.bottom + 8,
+          left,
+          width,
+          transformOrigin: `${Math.max(16, g.left - left)}px 0`,
+        }}
+      >
+        <CardBody id={id} thread={thread} expanded p={p} />
+      </div>
+    </>
   );
 }

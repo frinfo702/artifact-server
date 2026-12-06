@@ -627,6 +627,7 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
               <CommentsPane
                 comments={commentsInDocOrder}
                 active={activeComment}
+                open={drawer === "comments"}
                 canResolve={canResolve}
                 onJump={(c) => {
                   setPendingAnchor(null);
