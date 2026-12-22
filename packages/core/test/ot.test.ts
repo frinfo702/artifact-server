@@ -19,6 +19,7 @@ import {
   orderedBlocks,
   planCheckpointCompaction,
   transformAnchor,
+  rebaseBatch,
   transformBatch,
 } from "../src/index.js";
 
@@ -93,6 +94,33 @@ describe("unicode code-point OT & anchor tracking", () => {
 
     expect(inlinePlainText(sFinal.blocks.blk_1.content)).toBe("🚀🔥beta done");
     expect(sFinal).toEqual(cFinal);
+  });
+
+  it("rebases a batch whose ops build on each other (one per keystroke)", () => {
+    const initial = makeDoc([
+      {
+        id: "blk_1",
+        parent_id: null,
+        sort_key: generateKeyBetween(null, null),
+        type: "paragraph",
+        props: {},
+        content: [{ type: "text", text: "Hello world" }],
+      },
+    ]);
+    const type = (at: number, text: string): Op => ({
+      type: "block.text_op",
+      block_id: "blk_1",
+      delta: [{ retain: at }, { insert: [{ type: "text", text }] }],
+    });
+    const local = [type(5, " a"), type(7, "b"), type(8, "c")];
+    const remote = [type(0, ">> "), type(14, "!")];
+
+    const { client, server } = rebaseBatch(local, remote, "right");
+    const viaServer = applyBatch(applyBatch(initial, remote).state, client).state;
+    const viaClient = applyBatch(applyBatch(initial, local).state, server).state;
+
+    expect(inlinePlainText(viaServer.blocks.blk_1.content)).toBe(">> Hello abc world!");
+    expect(viaClient).toEqual(viaServer);
   });
 
   it("shifts comment anchor offsets when text is inserted/deleted before the quote", () => {
@@ -298,12 +326,13 @@ describe("Jupiter 5-client OT convergence fuzz test", () => {
         if (entry.fromSelf) {
           c.inflight = null;
         } else {
+          let remote = entry.ops;
           if (c.inflight) {
-            c.inflight.ops = transformBatch(c.inflight.ops, entry.ops, "right");
+            const rebased = rebaseBatch(c.inflight.ops, remote, "right");
+            c.inflight.ops = rebased.client;
+            remote = rebased.server;
           }
-          if (c.buffer.length > 0) {
-            c.buffer = transformBatch(c.buffer, entry.ops, "right");
-          }
+          c.buffer = transformBatch(c.buffer, remote, "right");
         }
         const s1 = c.inflight
           ? applyBatch(c.confirmedState, c.inflight.ops).state

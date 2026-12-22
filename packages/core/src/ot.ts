@@ -244,6 +244,32 @@ export function transformOp(clientOp: Op, serverOp: Op, side: "left" | "right" =
 }
 
 /**
+ * Rebase a client batch over server ops, both ways: `client` applies after `server`, and the
+ * returned `server` applies after the original client batch. Ops in a batch build on each other
+ * (one text_op per keystroke), so each side has to be carried past the other one op at a time.
+ */
+export function rebaseBatch(
+  clientOps: Op[],
+  serverOps: Op[],
+  side: "left" | "right" = "right",
+): { client: Op[]; server: Op[] } {
+  const other = side === "right" ? "left" : "right";
+  let server = serverOps;
+  const client: Op[] = [];
+  for (const op of clientOps) {
+    let current = [cloneValue(op)];
+    const carried: Op[] = [];
+    for (const sOp of server) {
+      carried.push(...current.reduce((s, c) => s.flatMap((x) => transformOp(x, c, other)), [sOp]));
+      current = current.flatMap((c) => transformOp(c, sOp, side));
+    }
+    client.push(...current);
+    server = carried;
+  }
+  return { client, server };
+}
+
+/**
  * Transform an entire client batch against a sequence of already-committed server ops.
  */
 export function transformBatch(
@@ -251,16 +277,7 @@ export function transformBatch(
   serverOps: Op[],
   side: "left" | "right" = "right",
 ): Op[] {
-  let currentClient = clientOps.map((o) => cloneValue(o));
-  for (const sOp of serverOps) {
-    const nextClient: Op[] = [];
-    for (const cOp of currentClient) {
-      nextClient.push(...transformOp(cOp, sOp, side));
-    }
-    currentClient = nextClient;
-    if (currentClient.length === 0) break;
-  }
-  return currentClient;
+  return rebaseBatch(clientOps, serverOps, side).client;
 }
 
 /**

@@ -483,6 +483,18 @@ export class DocRoom extends DurableObject<Env> {
     }
   }
 
+  /** What a reconnecting client missed since `sinceRaw`; undefined when the log no longer
+   *  reaches back that far. */
+  private opsSince(sinceRaw: string | null, rev: number) {
+    const since = Number(sinceRaw ?? Number.NaN);
+    if (!Number.isInteger(since) || since > rev) return undefined;
+    const rows = this.sql
+      .exec(`SELECT rev, op_id, ops_json FROM op_log WHERE rev > ?1 ORDER BY rev ASC`, since)
+      .toArray() as { rev: number; op_id: string | null; ops_json: string }[];
+    if (rows.length !== rev - since) return undefined;
+    return rows.map((r) => ({ op_id: r.op_id, ops: JSON.parse(r.ops_json) as Op[] }));
+  }
+
   private applyAndPersistOps(params: {
     baseRev: number;
     ops: Op[];
@@ -920,6 +932,7 @@ export class DocRoom extends DurableObject<Env> {
           type: "init",
           clientId,
           rev,
+          missed: this.opsSince(url.searchParams.get("since_rev"), rev),
           title: state.title,
           blocks: orderedBlocks(Object.values(state.blocks)),
           comments: this.loadComments(),

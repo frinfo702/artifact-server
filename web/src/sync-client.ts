@@ -13,8 +13,11 @@ import {
   type TreeInputNode,
   applyBatch,
   diffTreeToOps,
+  inlinePlainText,
   newId,
+  opBlockIds,
   orderedBlocks,
+  rebaseBatch,
   transformBatch,
 } from "@artifact/core";
 
@@ -68,6 +71,8 @@ export interface SyncCallbacks {
   onCheckpointCreated: (cp: CheckpointMeta) => void;
   onRoleChanged: (role: "owner" | ShareRole) => void;
   onRevoked: () => void;
+  /** Offline edits too old to rebase (the server's history was pruned); the text of their blocks. */
+  onDiscarded: (text: string) => void;
 }
 
 /**
@@ -86,6 +91,9 @@ export class DocSyncClient {
   private peers = new Map<string, PeerPresence>();
   private myClientId = "";
   private closed = false;
+  /** False from a socket closing until the next init: nothing is sent on a stale rev. */
+  private ready = false;
+  private initialized = false;
 
   constructor(
     private readonly wsUrl: string,
@@ -96,7 +104,9 @@ export class DocSyncClient {
     this.closed = false;
     this.cb.onStatus("connecting");
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
-    const url = `${proto}//${location.host}${this.wsUrl}`;
+    let url = `${proto}//${location.host}${this.wsUrl}`;
+    // Reconnecting: ask for what was applied meanwhile, to rebase unsent edits over it.
+    if (this.initialized) url += `${url.includes("?") ? "&" : "?"}since_rev=${this.confirmedRev}`;
     const ws = new WebSocket(url);
     this.ws = ws;
 
@@ -110,14 +120,15 @@ export class DocSyncClient {
 
       if (type === "init") {
         this.myClientId = String(msg.clientId);
-        this.confirmedRev = Number(msg.rev);
         const blocksList = msg.blocks as Block[];
         const map: Record<string, Block> = {};
         for (const b of blocksList) map[b.id] = b;
+        this.carryUnsent(msg.missed as { op_id: string | null; ops: Op[] }[] | undefined);
+        this.confirmedRev = Number(msg.rev);
         this.confirmedState = { title: String(msg.title), blocks: map };
-        this.optimisticState = structuredClone(this.confirmedState);
-        this.inflight = null;
-        this.buffer = [];
+        this.recomputeOptimistic();
+        this.initialized = true;
+        this.ready = true;
 
         this.peers.clear();
         for (const raw of (msg.peers as Record<string, unknown>[]) ?? []) {
@@ -126,8 +137,8 @@ export class DocSyncClient {
 
         this.cb.onInit({
           rev: this.confirmedRev,
-          title: this.confirmedState.title,
-          blocks: blocksList,
+          title: this.optimisticState.title,
+          blocks: this.getOrderedOptimisticBlocks(),
           comments: msg.comments as CommentThread[],
           reactions: (msg.reactions as Record<string, Reaction[]>) ?? {},
           checkpoints: msg.checkpoints as CheckpointMeta[],
@@ -135,7 +146,8 @@ export class DocSyncClient {
           role: msg.role as "owner" | ShareRole,
           share: msg.share as ShareConfig,
         });
-        this.cb.onStatus("synced");
+        this.cb.onStatus(this.buffer.length > 0 ? "syncing" : "synced");
+        this.flush();
         return;
       }
 
@@ -158,12 +170,7 @@ export class DocSyncClient {
         this.confirmedState = applyBatch(this.confirmedState, remoteOps).state;
         this.confirmedRev = Number(msg.rev);
 
-        if (this.inflight) {
-          this.inflight.ops = transformBatch(this.inflight.ops, remoteOps, "right");
-        }
-        if (this.buffer.length > 0) {
-          this.buffer = transformBatch(this.buffer, remoteOps, "right");
-        }
+        this.rebaseUnsent(remoteOps);
         this.recomputeOptimistic();
         this.cb.onRemoteState(this.optimisticState, this.confirmedRev);
         return;
@@ -223,6 +230,7 @@ export class DocSyncClient {
         this.cb.onRevoked();
         return;
       }
+      this.ready = false;
       this.cb.onStatus("offline");
       if (!this.closed) {
         window.setTimeout(() => this.connect(), 1500);
@@ -236,6 +244,42 @@ export class DocSyncClient {
     this.peers.clear(); // pending focus-expiry timers then find nothing to remove
     this.ws?.close();
     this.ws = null;
+  }
+
+  private rebaseUnsent(remoteOps: Op[]) {
+    let ops = remoteOps;
+    if (this.inflight) {
+      const rebased = rebaseBatch(this.inflight.ops, ops, "right");
+      this.inflight.ops = rebased.client;
+      ops = rebased.server; // the buffer builds on the inflight ops
+    }
+    this.buffer = transformBatch(this.buffer, ops, "right");
+  }
+
+  /** After a reconnect: moves unsent edits onto the server's new state and queues them again. */
+  private carryUnsent(missed: { op_id: string | null; ops: Op[] }[] | undefined) {
+    const unsent = [...(this.inflight?.ops ?? []), ...this.buffer];
+    if (unsent.length === 0) {
+      this.inflight = null;
+      return;
+    }
+    if (!missed) {
+      const texts = [...new Set(unsent.flatMap(opBlockIds))].map((id) => {
+        const block = this.optimisticState.blocks[id];
+        return block ? inlinePlainText(block.content) : "";
+      });
+      this.inflight = null;
+      this.buffer = [];
+      this.cb.onDiscarded(texts.filter(Boolean).join("\n"));
+      return;
+    }
+    for (const row of missed) {
+      // Our batch landed and only the ack was lost: don't apply it twice.
+      if (row.op_id && row.op_id === this.inflight?.op_id) this.inflight = null;
+      else this.rebaseUnsent(row.ops);
+    }
+    this.buffer = [...(this.inflight?.ops ?? []), ...this.buffer];
+    this.inflight = null;
   }
 
   private recomputeOptimistic() {
@@ -289,7 +333,7 @@ export class DocSyncClient {
   }
 
   private flush() {
-    if (this.inflight || this.buffer.length === 0) return;
+    if (!this.ready || this.inflight || this.buffer.length === 0) return;
     if (this.ws?.readyState !== WebSocket.OPEN) return;
     const ops = this.buffer;
     this.buffer = [];

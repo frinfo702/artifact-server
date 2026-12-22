@@ -103,6 +103,8 @@ export function createApiRouter() {
       role: hit.share_role,
       actor: JSON.stringify(actor),
     });
+    const since = c.req.query("since_rev");
+    if (since) qs.set("since_rev", since);
     return roomStub(c.env, hit.artifact_id).fetch(
       new Request(`https://doc-room/ws?${qs.toString()}`, c.req.raw),
     );
@@ -319,6 +321,8 @@ export function createApiRouter() {
       role: "owner",
       actor: JSON.stringify(actor),
     });
+    const since = c.req.query("since_rev");
+    if (since) qs.set("since_rev", since);
     return roomStub(c.env, id).fetch(
       new Request(`https://doc-room/ws?${qs.toString()}`, c.req.raw),
     );

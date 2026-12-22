@@ -279,6 +279,8 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
           },
           onRoleChanged: (nextRole) => alive && setRole(nextRole),
           onRevoked: () => alive && setError("This share link has been revoked."),
+          onDiscarded: (text) =>
+            window.alert(`Edits made while offline are too old to apply. Their text:\n\n${text}`),
         });
         syncRef.current = client;
         client.connect();
