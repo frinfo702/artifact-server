@@ -294,7 +294,8 @@ body {
   border: 1px solid var(--input) !important;
   padding: 8px 12px !important;
   font-size: 14px;
-  line-height: 1.5;
+  /* BlockNote gives the cell's paragraph a 24px floor; a shorter line would sit at its top. */
+  line-height: 24px;
 }
 .bn-editor [data-content-type="table"] :is(th, tr:first-child > td) {
   font-weight: 500 !important;
@@ -322,8 +323,12 @@ body {
 }
 .bn-side-menu[data-block-type="table"] {
   height: 32px !important;
-  transform: translate(-10px, 18px);
+  transform: translate(-10px, 22px);
 }
+/* Boxed and toggle blocks start their first line lower than a paragraph does. */
+.bn-side-menu[data-block-type="callout"] { transform: translateY(9px); }
+.bn-side-menu[data-block-type="codeBlock"] { transform: translateY(25px); }
+.bn-side-menu[data-block-type="toggleListItem"] { transform: translateY(2px); }
 .bn-shadcn .bn-side-menu .bn-button {
   width: 18px !important;
   height: 20px !important;
@@ -390,6 +395,8 @@ body {
   height: 10px !important;
 }
 .bn-shadcn .bn-extend-button {
+  /* shadcn's side padding would make the add-column bar 39px wide next to an 11px add-row bar. */
+  padding: 0 !important;
   opacity: 0;
   border-radius: 4px !important;
   background: transparent !important;
@@ -403,6 +410,7 @@ body {
   opacity: 1;
   background: rgba(0, 0, 0, 0.04) !important;
 }
+.bn-shadcn .bn-extend-button-add-remove-columns { width: 11px; }
 .bn-shadcn .bn-extend-button svg {
   width: 11px !important;
   height: 11px !important;
