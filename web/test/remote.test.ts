@@ -1,0 +1,104 @@
+import { expect, test } from "bun:test";
+import { BlockNoteEditor, blockToNode } from "@blocknote/core";
+import type { Node } from "@tiptap/pm/model";
+import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { applyRemoteBlocks } from "../src/components/remote";
+
+// Random documents and random remote edits, with a fixed seed so failures reproduce.
+const schema = BlockNoteEditor.create().pmSchema;
+let seed = 1;
+const rnd = (n: number) => {
+  seed = (seed * 48271) % 2147483647;
+  return seed % n;
+};
+type Spec = { id: string; type: string; content: unknown; children?: Spec[] };
+let ids = 0;
+const word = () => ["a", "b", "ab", ""][rnd(4)];
+const TEXT_TYPES = ["paragraph", "heading", "bulletListItem"];
+
+function block(depth = 0): Spec {
+  const id = `i${ids++}`;
+  const t = rnd(depth ? 3 : 4);
+  if (t === 3) {
+    const row = () => ({ cells: [word(), word()] });
+    return { id, type: "table", content: { type: "tableContent", rows: [row(), row()] } };
+  }
+  const children = depth < 2 && !rnd(3) ? [block(depth + 1)] : [];
+  return { id, type: TEXT_TYPES[t], content: word() + word(), children };
+}
+
+/** Insert, delete, retype, retext, indent, outdent and move. */
+function mutate(blocks: Spec[]) {
+  const out = structuredClone(blocks);
+  for (let k = rnd(4); k >= 0; k--) {
+    const i = rnd(out.length);
+    const b = out[i];
+    const op = rnd(7);
+    if (op === 0) out.splice(i, 0, block());
+    else if (op === 1 && out.length > 1) out.splice(i, 1);
+    else if (op === 2 && b.type !== "table") b.content = word() + word() + word();
+    else if (op === 3 && b.type !== "table") b.type = TEXT_TYPES[rnd(3)];
+    else if (op === 4 && i > 0 && out[i - 1].type !== "table") {
+      out.splice(i, 1);
+      out[i - 1].children = [...(out[i - 1].children ?? []), b];
+    } else if (op === 5 && b.children?.length) out.splice(i + 1, 0, b.children.pop() as Spec);
+    else if (op === 6 && out.length > 1) {
+      out.splice(i, 1);
+      out.splice(rnd(out.length + 1), 0, b);
+    }
+  }
+  return out;
+}
+
+const toDoc = (blocks: Spec[]) =>
+  schema.node("doc", null, [
+    schema.node(
+      "blockGroup",
+      null,
+      blocks.map((b) => blockToNode(b as never, schema)),
+    ),
+  ]);
+
+/** The block holding the cursor: its id, own content and the offset in its text. */
+function cursor(state: EditorState) {
+  const { $head } = state.selection;
+  for (let d = $head.depth; d > 0; d--) {
+    const node = $head.node(d);
+    if (node.type.name !== "blockContainer") continue;
+    return { id: node.attrs.id, offset: $head.parentOffset, own: String(node.firstChild) };
+  }
+}
+
+test("matches the remote document and leaves the cursor in unchanged blocks", () => {
+  for (let n = 0; n < 2000; n++) {
+    seed = n * 7 + 1;
+    const local = [block(), block(), block()];
+    const remote = mutate(local);
+    const doc = toDoc(local);
+    const spots: number[] = [];
+    doc.descendants((node, pos) => {
+      if (node.isTextblock) spots.push(pos + 1 + rnd(node.content.size + 1));
+    });
+    const selection = TextSelection.create(doc, spots[rnd(spots.length)]);
+    let state = EditorState.create({ doc, selection });
+    const before = cursor(state);
+
+    const view = {
+      get state() {
+        return state;
+      },
+      dispatch(tr: Transaction) {
+        state = state.apply(tr);
+      },
+    };
+    applyRemoteBlocks({ prosemirrorView: view } as never, remote as never);
+
+    expect(state.doc.toString(), `seed ${n}`).toBe(toDoc(remote).toString());
+    let same: Node | undefined;
+    state.doc.descendants((node) => {
+      if (node.attrs.id === before?.id) same = node;
+    });
+    if (same && String(same.firstChild) === before?.own)
+      expect(cursor(state), `seed ${n}`).toEqual(before);
+  }
+});

@@ -23,7 +23,7 @@
     "format": "biome format --write && gofmt -w cmd skills",
     "format:check": "biome format && [ -z \"$(gofmt -l cmd skills)\" ]",
     "lint": "biome lint && go vet ./...",
-    "test": "bun --filter @artifact/core test && bun --filter artifact-server-worker test && go test ./..."
+    "test": "bun --filter @artifact/core test && bun --filter artifact-server-worker test && bun --filter artifact-server-web test && go test ./..."
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",

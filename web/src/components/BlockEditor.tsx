@@ -63,6 +63,7 @@ import type { PeerPresence } from "../sync-client";
 import { collectFootnotes, setFootnoteNotes } from "./Footnotes";
 import { MarkdownInputRules, markdownPasteHandler, pasteMarkdown } from "./MarkdownInput";
 import { ReactionMenu } from "./Reactions";
+import { applyRemoteBlocks } from "./remote";
 import { GroupedSlashMenu, slashItems } from "./SlashMenu";
 import { type BnPartialBlock, schema } from "./schema";
 
@@ -502,8 +503,7 @@ export function BlockEditor({
     if (!externalBlocksSignal || externalBlocksSignal.seq === 0) return;
     suppressRef.current = true;
     try {
-      const nextBn = coreBlocksToBn(externalBlocksSignal.blocks);
-      editor.replaceBlocks(editor.document, nextBn);
+      applyRemoteBlocks(editor, coreBlocksToBn(externalBlocksSignal.blocks));
     } finally {
       suppressRef.current = false;
     }
