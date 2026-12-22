@@ -183,6 +183,11 @@ body {
   display: none;
 }
 
+/* Nesting rail: centred under the parent's marker (x = 10px, one 24px indent left of the child). */
+.bn-editor .bn-block-group .bn-block-group > .bn-block-outer:not([data-prev-depth-changed])::before {
+  left: -14.5px;
+}
+
 /* Code block: light sheet, shiki colors (github-light), copy in the top-right corner. */
 .bn-editor .bn-block-content[data-content-type="codeBlock"] {
   margin-block: 10px;
