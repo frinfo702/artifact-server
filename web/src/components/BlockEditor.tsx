@@ -373,6 +373,24 @@ function MinimalDragHandleButton() {
   );
 }
 
+// BlockNote anchors the side menu to the hovered block, which indents it with nesting.
+// Shift it back by that indent so + and the drag handle stay in the left gutter.
+const SIDE_MENU_OPTIONS = {
+  useFloatingOptions: {
+    middleware: [
+      {
+        name: "gutter",
+        fn: ({ x, elements }: { x: number; elements: { reference: unknown } }) => {
+          const ref = elements.reference as Element & { contextElement?: Element };
+          const root = ref.contextElement?.closest(".bn-editor")?.firstElementChild;
+          if (!root) return {};
+          return { x: x - ref.getBoundingClientRect().x + root.getBoundingClientRect().x };
+        },
+      },
+    ],
+  },
+};
+
 function MinimalSideMenu() {
   return (
     <SideMenu>
@@ -846,7 +864,9 @@ export function BlockEditor({
             }
           }}
         >
-          {editable && <SideMenuController sideMenu={MinimalSideMenu} />}
+          {editable && (
+            <SideMenuController sideMenu={MinimalSideMenu} floatingUIOptions={SIDE_MENU_OPTIONS} />
+          )}
           {editable && (
             <TableHandlesController
               tableHandle={MinimalTableHandle}
