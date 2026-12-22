@@ -6,13 +6,16 @@ import {
   filterSuggestionItems,
   SideMenuExtension,
   SuggestionMenu,
+  TableHandlesExtension,
 } from "@blocknote/core/extensions";
 import {
+  AddButton,
   BasicTextStyleButton,
   BlockTypeSelect,
   ColorStyleButton,
   type Components,
   CreateLinkButton,
+  DeleteButton,
   DragHandleMenu,
   ExtendButton,
   type ExtendButtonProps,
@@ -24,6 +27,8 @@ import {
   TableCellButton,
   type TableCellButtonProps,
   TableHandle,
+  TableHandleMenu,
+  type TableHandleMenuProps,
   type TableHandleProps,
   TableHandlesController,
   useBlockNoteEditor,
@@ -57,7 +62,7 @@ import {
   Plus,
   SmilePlus,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type FC, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import type { PeerPresence } from "../sync-client";
 import { collectFootnotes, setFootnoteNotes } from "./Footnotes";
@@ -65,6 +70,7 @@ import { MarkdownInputRules, markdownPasteHandler, pasteMarkdown } from "./Markd
 import { ReactionMenu } from "./Reactions";
 import { applyRemoteBlocks } from "./remote";
 import { GroupedSlashMenu, slashItems } from "./SlashMenu";
+import { TableKeys } from "./TableKeys";
 import { type BnPartialBlock, schema } from "./schema";
 
 // BlockNote's JSON as the converters below read and write it. Looser than the schema's own
@@ -376,6 +382,52 @@ function MinimalSideMenu() {
   );
 }
 
+const ALIGNMENTS = ["left", "center", "right"] as const;
+
+/** Row and column actions. GFM aligns whole columns, so alignment lives here, not per cell. */
+function TableMenu(props: TableHandleMenuProps) {
+  const Components = useComponentsContext() as Components;
+  const editor = useBlockNoteEditor(schema);
+  const table = useExtensionState(TableHandlesExtension, {
+    editor,
+    selector: (state) => state && { block: state.block, col: state.colIndex },
+  });
+  const align = (textAlignment: (typeof ALIGNMENTS)[number]) => {
+    const block = table?.block && editor.getBlock(table.block.id);
+    if (!block || table.col === undefined) return;
+    const content = block.content as unknown as BnTable;
+    const rows = content.rows?.map((r) => ({
+      cells: (r.cells as BnCell[]).map((c, i) =>
+        i === table.col ? { ...c, props: { ...c.props, textAlignment } } : c,
+      ),
+    }));
+    editor.updateBlock(block, { type: "table", content: { ...content, rows } } as never);
+  };
+  const row = props.orientation === "row";
+
+  return (
+    <TableHandleMenu {...props}>
+      <DeleteButton orientation={props.orientation} />
+      {row ? (
+        <>
+          <AddButton orientation="row" side="above" />
+          <AddButton orientation="row" side="below" />
+        </>
+      ) : (
+        <>
+          <AddButton orientation="column" side="left" />
+          <AddButton orientation="column" side="right" />
+          {ALIGNMENTS.map((a) => (
+            <Components.Generic.Menu.Item key={a} onClick={() => align(a)}>
+              Align {a}
+            </Components.Generic.Menu.Item>
+          ))}
+        </>
+      )}
+    </TableHandleMenu>
+  );
+}
+
 function MinimalTableHandle(props: TableHandleProps) {
   return (
     <div
@@ -383,7 +435,7 @@ function MinimalTableHandle(props: TableHandleProps) {
         props.orientation === "column" ? "artifact-table-col-handle" : "artifact-table-row-handle"
       }
     >
-      <TableHandle {...props}>
+      <TableHandle {...props} tableHandleMenu={TableMenu as FC}>
         <GripVertical className="size-2.5" strokeWidth={1.6} data-test="tableHandle" />
       </TableHandle>
     </div>
@@ -460,7 +512,7 @@ export function BlockEditor({
       initialContent: initialBn,
       uploadFile: api.uploadBlob,
       pasteHandler: markdownPasteHandler(coreBlocksToBn),
-      extensions: [MarkdownInputRules],
+      extensions: [MarkdownInputRules, TableKeys()],
     },
     [docKey],
   );

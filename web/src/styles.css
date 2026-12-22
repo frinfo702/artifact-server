@@ -239,23 +239,28 @@ body {
   border-top: 1px solid var(--rule) !important;
 }
 
-/* Editorial hairline table chrome (matches benji.org) */
+/* Tables: a full hairline grid. */
 .bn-editor [data-content-type="table"] .tableWrapper {
   --bn-table-handle-size: 14px !important;
   --bn-table-widget-size: 16px !important;
+  /* Cancel the wrapper's gutter: the table's frame lines up with body text. */
+  margin-left: -14px;
+  width: calc(100% + 14px);
 }
+/* Always visible while a wide table overflows: an overlay scrollbar hides that there is more. */
+.bn-editor .tableWrapper::-webkit-scrollbar { height: 8px; }
+.bn-editor .tableWrapper::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
 .bn-editor [data-content-type="table"] table {
   border-collapse: collapse;
 }
 .bn-editor [data-content-type="table"] th,
 .bn-editor [data-content-type="table"] td {
-  border: 0 !important;
-  border-bottom: 1px solid var(--rule) !important;
-  padding: 8px 20px 8px 6px !important;
+  border: 1px solid var(--input) !important;
+  padding: 8px 12px !important;
   font-size: 14px;
   line-height: 1.5;
 }
-.bn-editor [data-content-type="table"] th {
+.bn-editor [data-content-type="table"] :is(th, tr:first-child > td) {
   font-weight: 500 !important;
   color: var(--ink-muted);
   font-size: 12.5px;
