@@ -4,6 +4,7 @@ import {
   inlineMarkdownToNodes,
   isTableContent,
   markdownToBlocks,
+  normalizeBlockProps,
 } from "@artifact/core";
 import { type BlockNoteEditorOptions, createExtension } from "@blocknote/core";
 import { InputRule, inputRules } from "@tiptap/pm/inputrules";
@@ -100,7 +101,17 @@ export function markdownPasteHandler(toBn: ToBn): PasteHandler {
 /** Typing shortcuts for the syntax BlockNote lacks: `$x$`, `$$ `, and `[!NOTE] ` in a quote. */
 export const MarkdownInputRules = createExtension({
   key: "markdownInputRules",
+  // BlockNote's own ``` rule passes empty content, which drops the cursor into the next block.
+  // Ours replaces it, so it has to be tried first.
+  runsBefore: ["code-block-keyboard-shortcuts"],
   inputRules: [
+    {
+      find: /^```(.*?)\s$/,
+      replace: ({ match }) => ({
+        type: "codeBlock",
+        props: normalizeBlockProps("codeBlock", { language: match[1].trim() || "text" }),
+      }),
+    },
     {
       // In a quote (`> ` already made one), `[!NOTE] ` turns it into that alert.
       find: /^\[!\w+\]\s$/,
@@ -113,7 +124,7 @@ export const MarkdownInputRules = createExtension({
     {
       // `$$ ` starts a display equation, as ``` starts a code block.
       find: /^\$\$\s$/,
-      replace: () => ({ type: "codeBlock", props: { language: "math" }, content: [] }),
+      replace: () => ({ type: "codeBlock", props: { language: "math" } }),
     },
   ],
   prosemirrorPlugins: [
@@ -130,6 +141,22 @@ export const MarkdownInputRules = createExtension({
             return state.tr
               .replaceWith(start, end, math.create({ latex: n.latex }))
               .insertText(match[1]);
+          },
+          { inCodeMark: false },
+        ),
+        // `[text](url)` becomes a link; `![..](..)` is left for images.
+        new InputRule(
+          /(?<![!\\])\[([^[\]]+)\]\(((?:https?:|mailto:|\/|#)[^\s()]*)\)$/,
+          (state, match, start, end) => {
+            const link = state.schema.marks.link;
+            if (!link) return null;
+            // Only the syntax goes: the label keeps its bold, math and mentions.
+            const to = start + match[1].length;
+            return state.tr
+              .delete(to + 1, end) // "](url"
+              .delete(start, start + 1) // "["
+              .addMark(start, to, link.create({ href: match[2] }))
+              .removeStoredMark(link);
           },
           { inCodeMark: false },
         ),
