@@ -462,7 +462,7 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
                 type="button"
                 aria-label="Contents"
                 title="Contents"
-                className="comment-press no-print absolute top-3 left-3 z-10 inline-flex size-8 items-center justify-center rounded-lg border border-black/8 bg-white/90 text-neutral-500 shadow-[0_1px_2px_rgba(0,0,0,0.06),0_4px_12px_rgba(0,0,0,0.06)] backdrop-blur hover:text-neutral-900 data-[state=open]:bg-neutral-100 data-[state=open]:text-neutral-900 cursor-pointer"
+                className="comment-press contents-toggle no-print absolute top-3 left-3 z-10 inline-flex size-8 items-center justify-center rounded-lg text-neutral-500 hover:text-neutral-900 data-[state=open]:text-neutral-900 cursor-pointer"
               >
                 <Menu className="size-4" />
               </button>

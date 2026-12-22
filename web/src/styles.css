@@ -1369,7 +1369,7 @@ body {
     0 10px 30px -6px rgba(0, 0, 0, 0.16),
     0 2px 6px rgba(0, 0, 0, 0.06);
 }
-[aria-label="Contents"].comment-press,
+.contents-toggle,
 .float-pop,
 .side-pane,
 .sg-menu,
@@ -1391,6 +1391,7 @@ body {
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
 }
+.contents-toggle[data-state="open"] { --glass-fill: linear-gradient(#f5f5f5, #f5f5f5); }
 /* Long lists of text need a denser pane than a row of icons. */
 .side-pane {
   --glass-fill: linear-gradient(135deg, rgba(255, 255, 255, 0.82), rgba(255, 255, 255, 0.68));
