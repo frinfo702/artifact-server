@@ -563,6 +563,42 @@ describe("Artifact Server v2 E2E (Workers + DocRoom DO + D1 + R2)", () => {
     expect(afterRestore.payload.blocks[0].md).toBe("Hello world target text.");
   });
 
+  it("sends a reconnecting client the ops it missed, on the owner and share sockets", async () => {
+    const created = await mcp("create_doc", { title: "Reconnect", markdown: "Alpha.\n" });
+    const docId = created.payload.artifact_id as string;
+    const op = {
+      type: "block.text_op",
+      block_id: created.payload.blocks[0].id as string,
+      delta: [{ insert: [{ type: "text", text: "> " }] }],
+    };
+    const posted = await req(`/api/docs/${docId}/ops`, {
+      method: "POST",
+      body: JSON.stringify({ op_id: "op_missed_1", base_rev: 0, ops: [op] }),
+    });
+    expect(posted.status).toBe(200);
+    const share = await mcp("set_share", { artifact_id: docId, mode: "link", role: "edit" });
+
+    const init = (path: string) =>
+      new Promise<{ rev: number; missed?: unknown[] }>((resolve, reject) => {
+        const ws = new WebSocket(`${BASE.replace("http", "ws")}${path}`);
+        ws.addEventListener("message", (ev) => {
+          resolve(JSON.parse(String(ev.data)));
+          ws.close();
+        });
+        ws.addEventListener("error", () => reject(new Error("WS error")));
+      });
+
+    for (const path of [`/api/docs/${docId}/ws`, `/api/share/${share.payload.token}/ws`]) {
+      expect((await init(`${path}?since_rev=0`)).missed).toEqual([
+        { op_id: "op_missed_1", ops: [op] },
+      ]);
+      expect((await init(`${path}?since_rev=1`)).missed).toEqual([]);
+      // A first connection, or a rev the server never reached: nothing to rebase over.
+      expect((await init(path)).missed).toBeUndefined();
+      expect((await init(`${path}?since_rev=9`)).missed).toBeUndefined();
+    }
+  });
+
   it("enforces Share capability roles (view -> comment -> edit -> revoke)", async () => {
     const created = await mcp("create_doc", {
       title: "Share Test",
