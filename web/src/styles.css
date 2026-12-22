@@ -1158,6 +1158,10 @@ body {
    an overlay, so this holds with macOS overlay scrollbars too. Firefox gets the thin native one.
    The root only on the list page: the doc page fits the viewport, and a second bar would show. */
 .doc-scroll, html:has(.list-column) { overflow-y: scroll; scrollbar-gutter: stable; }
+/* The doc page never scrolls at the root. Without this, the 1px drag image BlockNote appends below
+   the viewport (dragging a table column or row) brings up a second bar and shifts the page.
+   Screen only: printing needs the root to flow onto more pages. */
+@media screen { html:has(.doc-scroll) { overflow: hidden; } }
 .doc-scroll::-webkit-scrollbar, html:has(.list-column)::-webkit-scrollbar { width: 10px; background: var(--bg); }
 .doc-scroll::-webkit-scrollbar-track, html:has(.list-column)::-webkit-scrollbar-track { background: var(--bg); }
 .doc-scroll::-webkit-scrollbar-thumb, html:has(.list-column)::-webkit-scrollbar-thumb {
