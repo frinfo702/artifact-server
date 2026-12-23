@@ -643,6 +643,17 @@ describe("Artifact Server v2 E2E (Workers + DocRoom DO + D1 + R2)", () => {
     });
     expect(editDenied.status).toBe(403);
 
+    // Only an edit link uploads, and only what a drawing needs
+    const upload = (type: string) => {
+      const form = new FormData();
+      form.append("file", new File(["[]"], "f", { type }));
+      return fetch(`${BASE}/api/share/${token}/blobs`, { method: "POST", body: form });
+    };
+    expect((await upload("application/json")).status).toBe(403);
+    await mcp("set_share", { artifact_id: docId, mode: "link", role: "edit" });
+    expect((await upload("application/json")).status).toBe(200);
+    expect((await upload("text/html")).status).toBe(415);
+
     // Revoke link -> 404
     await mcp("set_share", { artifact_id: docId, mode: "private" });
     expect((await fetch(`${BASE}/api/share/${token}`)).status).toBe(404);

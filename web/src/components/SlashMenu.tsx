@@ -20,6 +20,7 @@ import {
   MessageSquareWarning,
   Minus,
   OctagonAlert,
+  PencilLine,
   Pilcrow,
   Radical,
   Sigma,
@@ -198,6 +199,15 @@ const ITEMS: Item[] = [
     md: "![]()",
     aliases: ["img", "picture", "photo", "画像"],
     run: block("image"),
+  },
+  {
+    id: "draw",
+    name: "Draw",
+    group: "Media",
+    icon: PencilLine,
+    md: "",
+    aliases: ["drawing", "sketch", "canvas", "手書き", "描画", "お絵描き"],
+    run: block("drawing"),
   },
 
   {

@@ -6,6 +6,7 @@ import {
 } from "@blocknote/core";
 import { Callout } from "./CalloutBlock";
 import { CodeBlock } from "./CodeBlock";
+import { DrawingBlock } from "./DrawingBlock";
 import { Footnote, FootnoteRef } from "./Footnotes";
 import { ImageBlock } from "./ImageBlock";
 import { InlineMath } from "./InlineMath";
@@ -23,6 +24,7 @@ export const schema = BlockNoteSchema.create({
     numberedListItem: NumberedListBlock(),
     image: ImageBlock(),
     footnote: Footnote(),
+    drawing: DrawingBlock(),
   },
   inlineContentSpecs: {
     ...defaultInlineContentSpecs,

@@ -504,6 +504,7 @@ function htmlImage(html: string): Record<string, unknown> | null {
   if (a.title) props.name = a.title;
   if (a.width && Number.isFinite(Number(a.width))) props.previewWidth = Number(a.width);
   if (a["data-view"]) props.view = a["data-view"];
+  if (a["data-drawing"]) props.drawing = a["data-drawing"];
   const dark = [...html.matchAll(/<source\b([^>]*)>/gi)]
     .map((m) => attrs(m[1]))
     .find((s) => /dark/.test(s.media ?? ""));
@@ -755,12 +756,13 @@ function imageMarkdown(p: Record<string, unknown>): string {
   const title = p.name ? String(p.name) : "";
   const href = p.href ? String(p.href) : "";
   const width = typeof p.previewWidth === "number" ? p.previewWidth : undefined;
-  if (p.darkUrl || p.view || width !== undefined) {
+  if (p.darkUrl || p.view || p.drawing || width !== undefined) {
     // Markdown has no syntax for these; GitHub renders the HTML form.
     let img = `<img src="${encodeAttr(url)}" alt="${encodeAttr(alt)}"`;
     if (title) img += ` title="${encodeAttr(title)}"`;
     if (width !== undefined) img += ` width="${width}"`;
     if (p.view) img += ` data-view="${encodeAttr(String(p.view))}"`;
+    if (p.drawing) img += ` data-drawing="${encodeAttr(String(p.drawing))}"`;
     img += ">";
     if (p.darkUrl)
       img = `<picture><source media="(prefers-color-scheme: dark)" srcset="${encodeAttr(String(p.darkUrl))}">${img}</picture>`;

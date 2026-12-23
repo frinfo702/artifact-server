@@ -172,10 +172,22 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  uploadBlob: async (file: File): Promise<string> => {
+  /** For a drawing that finishes saving after its page was left: the editor is gone by then. */
+  setBlockProps: (key: string, blockId: string, patch: Record<string, unknown>, share?: string) =>
+    req(share ? `/share/${enc(share)}/ops` : `/docs/${enc(key)}/ops`, {
+      method: "POST",
+      body: JSON.stringify({
+        ops: [{ type: "block.set_props", block_id: blockId, patch }],
+        ...(share ? { actor_name: localStorage.getItem("artifact_guest_name") } : {}),
+      }),
+    }),
+
+  /** `share`: the token of the edit link the page was opened through. */
+  uploadBlob: async (file: File, share?: string): Promise<string> => {
     const form = new FormData();
     form.append("file", file);
-    const res = await req<{ url: string }>("/blobs", { method: "POST", body: form });
+    const path = share ? `/share/${enc(share)}/blobs` : "/blobs";
+    const res = await req<{ url: string }>(path, { method: "POST", body: form });
     return res.url;
   },
 };

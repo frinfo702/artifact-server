@@ -116,3 +116,12 @@ describe("markdown edge cases from review", () => {
     expect(blocks[0].content).toEqual([{ type: "text", text: "one two" }]);
   });
 });
+
+describe("drawings", () => {
+  it("keeps the strokes URL through Markdown", () => {
+    const md = '<img src="/api/blobs/a" alt="" data-drawing="/api/blobs/b">';
+    const { blocks } = markdownToBlocks(`# t\n\n${md}\n`);
+    expect(blocks[0].props.drawing).toBe("/api/blobs/b");
+    expect(blocksToMarkdown("t", blocks)).toContain(md);
+  });
+});

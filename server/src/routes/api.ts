@@ -137,6 +137,24 @@ export function createApiRouter() {
     });
   });
 
+  // What a drawing uploads, and nothing else: blobs are served from the app's origin.
+  api.post("/share/:token/blobs", async (c) => {
+    const catalog = new D1CatalogStore(c.env.DB);
+    const hit = await catalog.resolveShareToken(c.req.param("token"));
+    if (hit?.kind !== "doc") return c.json({ error: "share link not found" }, 404);
+    if (hit.share_role !== "edit") {
+      throw new ForbiddenError("this share link does not allow editing");
+    }
+    const file = (await c.req.formData()).get("file");
+    if (!file || typeof file === "string") return c.json({ error: "missing file field" }, 400);
+    if (file.type !== "image/png" && file.type !== "application/json") {
+      return c.json({ error: "only PNG and JSON can be uploaded through a share link" }, 415);
+    }
+    if (file.size > 25 * 1024 * 1024) return c.json({ error: "blob exceeds 25 MiB limit" }, 413);
+    const saved = await new R2BlobStore(c.env.BLOBS).put(await file.arrayBuffer(), file.type);
+    return c.json({ ...saved, url: `/api/blobs/${saved.sha256}` });
+  });
+
   api.post("/share/:token/comments", async (c) => {
     const catalog = new D1CatalogStore(c.env.DB);
     const hit = await catalog.resolveShareToken(c.req.param("token"));

@@ -184,7 +184,8 @@ function coreTreeNodeToBn(node: BlockTreeNode): BnJson {
   }
   return {
     id: node.id,
-    type,
+    // An image with strokes is the editor's drawing block.
+    type: type === "image" && node.props.drawing ? "drawing" : type,
     props: normalizeBlockProps(node.type, node.props),
     ...(content !== undefined ? { content } : {}),
     children: node.children.map(coreTreeNodeToBn),
@@ -251,10 +252,11 @@ export function bnBlocksToTreeInput(bnBlocks: BnJson[]): TreeInputNode[] {
     } else {
       content = bnInlineToCore(Array.isArray(b.content) ? b.content : undefined);
     }
+    const type = b.type === "drawing" ? "image" : b.type;
     return {
       id: String(b.id),
-      type: b.type as TreeInputNode["type"],
-      props: withoutDefaults(b.type, b.props ?? {}),
+      type: type as TreeInputNode["type"],
+      props: withoutDefaults(type, b.props ?? {}),
       content,
       children: b.children ? bnBlocksToTreeInput(b.children) : [],
     };
@@ -528,7 +530,7 @@ export function BlockEditor({
     {
       schema,
       initialContent: initialBn,
-      uploadFile: api.uploadBlob,
+      uploadFile: (file: File) => api.uploadBlob(file),
       pasteHandler: markdownPasteHandler(coreBlocksToBn),
       extensions: [MarkdownInputRules, TableKeys()],
     },
@@ -544,8 +546,10 @@ export function BlockEditor({
     const updateBlock = editor.updateBlock.bind(editor);
     editor.updateBlock = (ref, update) => {
       const from = editor.getBlock(ref)?.type;
-      if (update.type === "image" && from !== "image" && update.props?.textAlignment === undefined)
-        update = { ...update, props: { ...update.props, textAlignment: "center" } };
+      const to = update.type as string | undefined;
+      const props = update.props as { textAlignment?: string } | undefined;
+      if ((to === "image" || to === "drawing") && from !== to && props?.textAlignment === undefined)
+        update = { ...update, props: { ...props, textAlignment: "center" } } as typeof update;
       return updateBlock(ref, update);
     };
     return () => {
