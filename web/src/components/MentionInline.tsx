@@ -29,7 +29,7 @@ export const ArtifactMention = createReactInlineContentSpec(
             e.stopPropagation();
             navigate(`/a/${artifactId}`);
           }}
-          className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.2 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 text-[0.9em] font-medium cursor-pointer underline decoration-black/20 underline-offset-2 align-baseline transition-colors"
+          className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.2 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 text-[0.9em] font-medium cursor-pointer align-baseline transition-colors"
         >
           {label}
         </a>
