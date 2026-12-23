@@ -26,6 +26,7 @@ import { BlockEditor } from "./components/BlockEditor";
 import { CommentLayer, MARGIN_GAP, MARGIN_WIDTH, useWideEnough } from "./components/Comments";
 import { CommentsPane } from "./components/CommentsPane";
 import { HistoryDrawer } from "./components/HistoryDrawer";
+import { NotFound } from "./components/NotFound";
 import { ShareModal } from "./components/ShareModal";
 import { navigate, onLinkClick } from "./router";
 import { DocSyncClient, type PeerPresence } from "./sync-client";
@@ -56,6 +57,8 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  // Set when there is nothing to show: the 404 page's message.
+  const [gone, setGone] = useState<string>();
   const [kind, setKind] = useState<"doc" | "design">("doc");
   const [artifactId, setArtifactId] = useState(id ?? "");
   const [designData, setDesignData] = useState<DesignReadResult | null>(null);
@@ -278,18 +281,19 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
             );
           },
           onRoleChanged: (nextRole) => alive && setRole(nextRole),
-          onRevoked: () => alive && setError("This share link has been revoked."),
+          onRevoked: (reason) => alive && setGone(reason),
           onDiscarded: (text) =>
-            window.alert(`Edits made while offline are too old to apply. Their text:\n\n${text}`),
+            window.alert(`Some edits could not be saved. Their text:\n\n${text}`),
         });
         syncRef.current = client;
         client.connect();
       }
     };
 
-    boot().catch((e: Error) => {
+    boot().catch((e: Error & { status?: number }) => {
       if (alive) {
-        setError(e.message);
+        if (e.status === 404) setGone("Sorry, this page doesn't exist.");
+        else setError(e.message);
         setLoading(false);
       }
     });
@@ -326,6 +330,7 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
     window.setTimeout(() => setHighlightedBlockId((cur) => (cur === blockId ? null : cur)), 2500);
   }, []);
 
+  if (gone) return <NotFound message={gone} home={!isShare} />;
   if (error) {
     return (
       <div className="mx-auto max-w-lg px-6 py-24 text-center">

@@ -19,7 +19,7 @@ import {
 } from "@artifact/core";
 import { D1CatalogStore } from "./adapters/d1-catalog.js";
 import type { Env } from "./env.js";
-import { ArtifactError } from "./errors.js";
+import { ArtifactError, NotFoundError } from "./errors.js";
 
 export function roomStub(env: Env, artifactId: string): DurableObjectStub {
   return env.DOC_ROOMS.get(env.DOC_ROOMS.idFromName(artifactId));
@@ -71,6 +71,18 @@ export async function createDoc(
     title: data.title,
     blocks: blocksToCompact(data.blocks as Block[]),
   };
+}
+
+/** Move to the trash, or bring back. The room is told first, so a failed call can simply be retried. */
+export async function setDeleted(env: Env, id: string, deleted: boolean) {
+  const catalog = new D1CatalogStore(env.DB);
+  const kind = await catalog.kindOf(id, !deleted);
+  if (!kind) throw new NotFoundError(`no artifact ${id}`);
+  if (kind === "doc") {
+    await roomJson(env, id, "/trash", { method: "POST", body: JSON.stringify({ deleted }) });
+  }
+  await catalog.setDeleted(id, deleted);
+  return { artifact_id: id, deleted };
 }
 
 export interface ReadArgs {

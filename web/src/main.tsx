@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { DocPage } from "./DocPage";
 import { ListPage } from "./ListPage";
+import { NotFound } from "./components/NotFound";
 import { useRoute } from "./router";
 import "./styles.css";
 
@@ -20,14 +21,7 @@ function App() {
   if (route.name === "share") {
     return <DocPage key={`share:${route.token}`} shareToken={route.token} />;
   }
-  return (
-    <p className="py-24 text-center text-sm text-neutral-500">
-      Page not found.{" "}
-      <a href="/" className="underline">
-        Back to list
-      </a>
-    </p>
-  );
+  return <NotFound />;
 }
 
 createRoot(document.getElementById("root") as HTMLElement).render(

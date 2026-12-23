@@ -614,15 +614,35 @@ body {
 .rows .year { position: absolute; left: 0; color: var(--ink-muted); font-size: 13px; }
 .rows .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: opacity 0.14s; }
 .rows .tag { margin-left: 8px; font-size: 11px; padding: 1px 6px; border-radius: 999px; background: var(--secondary); color: var(--ink-muted); }
+.rows .remove { position: absolute; right: -32px; top: 50%; translate: 0 -50%; padding: 6px; color: var(--ink-muted); cursor: pointer; }
+.rows .remove:hover { color: #b91c1c; }
+@media (hover: hover) and (pointer: fine) {
+  .rows .remove { opacity: 0; }
+  .rows li:hover .remove, .rows .remove:focus-visible { opacity: 1; }
+}
 .rows time { flex: none; color: var(--ink-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 @media (hover: hover) and (pointer: fine) {
   .rows a:hover .name { opacity: 0.6; }
+}
+/* The button hangs 32px outside the column; bring it inside before the margin gets that narrow. */
+@media (max-width: 700px) {
+  .rows a { padding-right: 32px; }
+  .rows .remove { right: -6px; }
 }
 @media (max-width: 600px) {
   .rows a { padding-left: 0; }
   .rows .year { display: none; }
   .rows li::before { left: 0; }
 }
+
+/* 404: a soft gradient card, the digits tumbled into its lower left. */
+.not-found { position: fixed; inset: 12px; overflow: hidden; border-radius: 14px; color: #fff; background: linear-gradient(155deg, #8fb8f6 0%, #a9a4ee 40%, #7fcdbb 100%); }
+.not-found svg { position: absolute; left: 0; bottom: 0; width: min(78%, 900px); height: 80%; }
+.not-found text { fill: currentColor; font: 300 290px var(--sans); }
+.not-found div { position: absolute; top: 40px; right: 48px; left: 48px; text-align: right; text-shadow: 0 1px 8px rgba(40, 40, 90, 0.25); }
+.not-found h1 { margin: 0 0 8px; font-size: 22px; font-weight: 400; }
+.not-found a { font-size: 14px; color: inherit; }
+.not-found a:hover { opacity: 0.7; }
 
 /* Vector PDF export print stylesheet */
 @media print {

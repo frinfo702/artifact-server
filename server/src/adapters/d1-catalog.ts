@@ -1,6 +1,9 @@
 import type { BacklinkItem, CatalogItem, CatalogStore } from "../env.js";
 import type { ShareMode, ShareRole } from "../errors.js";
 
+// ponytail: expired trash is only hidden, never purged; add a cron that deletes D1 rows and DO storage if space matters.
+const RESTORABLE = `deleted_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')`;
+
 export class D1CatalogStore implements CatalogStore {
   constructor(private readonly db: D1Database) {}
 
@@ -52,13 +55,44 @@ export class D1CatalogStore implements CatalogStore {
     return row ?? null;
   }
 
-  async resolveShareToken(token: string) {
+  async listTrash() {
+    const res = await this.db
+      .prepare(
+        `SELECT id AS artifact_id, kind, title, deleted_at FROM artifacts ` +
+          `WHERE ${RESTORABLE} ORDER BY deleted_at DESC`,
+      )
+      .all<{ artifact_id: string; kind: "doc" | "design"; title: string; deleted_at: string }>();
+    return res.results ?? [];
+  }
+
+  /** The kind of a live artifact, or of a trashed one that can still be restored. */
+  async kindOf(artifactId: string, trashed: boolean) {
+    const row = await this.db
+      .prepare(
+        `SELECT kind FROM artifacts WHERE id = ?1 AND ${trashed ? RESTORABLE : "deleted_at IS NULL"}`,
+      )
+      .bind(artifactId)
+      .first<{ kind: "doc" | "design" }>();
+    return row?.kind ?? null;
+  }
+
+  async setDeleted(artifactId: string, deleted: boolean) {
+    await this.db
+      .prepare(
+        `UPDATE artifacts SET deleted_at = ` +
+          `CASE WHEN ?2 THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END WHERE id = ?1`,
+      )
+      .bind(artifactId, deleted ? 1 : 0)
+      .run();
+  }
+
+  async resolveShareToken(token: string, includeTrashed = false) {
     const row = await this.db
       .prepare(
         `SELECT id AS artifact_id, kind, title, share_mode, share_role ` +
-          `FROM artifacts WHERE share_token = ?1 AND share_mode = 'link' AND deleted_at IS NULL`,
+          `FROM artifacts WHERE share_token = ?1 AND share_mode = 'link' AND (?2 OR deleted_at IS NULL)`,
       )
-      .bind(token)
+      .bind(token, includeTrashed ? 1 : 0)
       .first<{
         artifact_id: string;
         kind: "doc" | "design";
@@ -109,7 +143,7 @@ export class D1CatalogStore implements CatalogStore {
         this.db
           .prepare(
             `INSERT OR IGNORE INTO artifact_links (from_id, to_id) ` +
-              `SELECT ?1, id FROM artifacts WHERE id = ?2 AND deleted_at IS NULL`,
+              `SELECT ?1, id FROM artifacts WHERE id = ?2`,
           )
           .bind(params.artifactId, targetId),
       );

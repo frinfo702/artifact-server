@@ -19,8 +19,11 @@ class FakeSocket {
     this.sent.push(JSON.parse(data));
   }
   close() {
+    this.drop(1006);
+  }
+  drop(code: number) {
     this.readyState = 3;
-    this.listeners.close?.({ code: 1006 });
+    this.listeners.close?.({ code, reason: "" });
   }
   receive(msg: unknown) {
     this.listeners.message({ data: JSON.stringify(msg) });
@@ -69,6 +72,7 @@ async function typedThenDropped() {
     onRemoteState: () => {},
     onPresence: () => {},
     onStatus: () => {},
+    onRevoked: () => {},
     onDiscarded: (t: string) => discarded.push(t),
   } as unknown as SyncCallbacks;
   const client = new DocSyncClient("/ws", cb);
@@ -114,4 +118,14 @@ test("reports the text when the server's history no longer reaches back", async 
   expect(text()).toBe("Changed");
   expect(next.sent).toHaveLength(0);
   client.disconnect();
+});
+
+test("reports unsent text and stops reconnecting when the doc is trashed", async () => {
+  const { next, discarded } = await typedThenDropped();
+  const count = FakeSocket.all.length;
+  next.drop(4004);
+  await pause(1600);
+
+  expect(discarded).toEqual(["Hello abc"]);
+  expect(FakeSocket.all).toHaveLength(count);
 });

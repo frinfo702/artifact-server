@@ -80,7 +80,10 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error ?? data.detail ?? res.statusText);
+  if (!res.ok) {
+    const error = new Error(data.error ?? data.detail ?? res.statusText);
+    throw Object.assign(error, { status: res.status });
+  }
   return data as T;
 }
 
@@ -94,6 +97,10 @@ export const api = {
     if (opts?.q) qs.set("q", opts.q);
     return req<ListItem[]>(`/artifacts?${qs.toString()}`);
   },
+  trash: () =>
+    req<{ artifact_id: string; kind: Kind; title: string; deleted_at: string }[]>("/trash"),
+  remove: (id: string) => req(`/artifacts/${enc(id)}`, { method: "DELETE" }),
+  restore: (id: string) => req(`/artifacts/${enc(id)}/restore`, { method: "POST" }),
   createDoc: (title: string, markdown = "") =>
     req<{ artifact_id: string; rev: number; title: string; blocks: Block[] }>("/docs", {
       method: "POST",

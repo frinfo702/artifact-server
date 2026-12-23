@@ -1,4 +1,4 @@
-import { Globe, Plus, Search } from "lucide-react";
+import { Globe, Plus, Search, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type ListItem, api } from "./api";
 import { navigate, onLinkClick } from "./router";
@@ -10,7 +10,37 @@ export function ListPage() {
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string>();
+  const [trash, setTrash] = useState<Awaited<ReturnType<typeof api.trash>>>([]);
+  const [undo, setUndo] = useState<{ id: string; title: string }>();
+  // Bumped after a delete or restore to reload both lists.
+  const [version, setVersion] = useState(0);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: version is the reload signal.
+  useEffect(() => {
+    api
+      .trash()
+      .then(setTrash)
+      .catch((e: Error) => setError(e.message));
+  }, [version]);
+
+  useEffect(() => {
+    if (!undo) return;
+    const timer = window.setTimeout(() => setUndo(undefined), 10_000);
+    return () => clearTimeout(timer);
+  }, [undo]);
+
+  const move = async (id: string, title: string, deleted: boolean) => {
+    setError(undefined);
+    try {
+      await (deleted ? api.remove(id) : api.restore(id));
+      setUndo(deleted ? { id, title } : undefined);
+      setVersion((v) => v + 1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: version is the reload signal.
   useEffect(() => {
     document.title = "Artifacts";
     const timer = window.setTimeout(
@@ -23,7 +53,7 @@ export function ListPage() {
       query ? 150 : 0,
     );
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [query, version]);
 
   const handleCreate = async () => {
     if (creating) return;
@@ -103,10 +133,58 @@ export function ListPage() {
                   {pad(date.getMonth() + 1)}/{pad(date.getDate())}
                 </time>
               </a>
+              <button
+                type="button"
+                className="remove"
+                aria-label={`Delete ${a.title}`}
+                title="Delete"
+                onClick={() => move(a.artifact_id, a.title, true)}
+              >
+                <Trash2 className="size-3.5" />
+              </button>
             </li>
           );
         })}
       </ol>
+
+      {trash.length > 0 && (
+        <details className="mt-10 text-xs text-neutral-400">
+          <summary className="cursor-pointer">Trash ({trash.length})</summary>
+          <p className="my-2">Deleted items can be restored for 30 days.</p>
+          <ul className="m-0 list-none p-0">
+            {trash.map((t) => (
+              <li key={t.artifact_id} className="flex items-center justify-between gap-4 py-1.5">
+                <span className="truncate text-neutral-600">{t.title}</span>
+                <span className="flex flex-none items-center gap-3">
+                  <time dateTime={t.deleted_at}>
+                    Deleted {new Date(t.deleted_at).toLocaleDateString("en-US")}
+                  </time>
+                  <button
+                    type="button"
+                    className="cursor-pointer text-neutral-900 hover:opacity-60"
+                    onClick={() => move(t.artifact_id, t.title, false)}
+                  >
+                    Restore
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {undo && (
+        <output className="fixed bottom-6 left-1/2 flex max-w-[calc(100%-40px)] -translate-x-1/2 items-center gap-4 rounded-lg bg-neutral-900 px-4 py-2 text-xs text-white">
+          <span className="truncate">Moved “{undo.title}” to Trash</span>
+          <button
+            type="button"
+            className="flex-none cursor-pointer font-semibold"
+            onClick={() => move(undo.id, undo.title, false)}
+          >
+            Undo
+          </button>
+        </output>
+      )}
     </main>
   );
 }

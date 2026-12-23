@@ -70,8 +70,8 @@ export interface SyncCallbacks {
   ) => void;
   onCheckpointCreated: (cp: CheckpointMeta) => void;
   onRoleChanged: (role: "owner" | ShareRole) => void;
-  onRevoked: () => void;
-  /** Offline edits too old to rebase (the server's history was pruned); the text of their blocks. */
+  onRevoked: (reason: string) => void;
+  /** Edits that can't be saved (history pruned while offline, or the doc trashed); their blocks' text. */
   onDiscarded: (text: string) => void;
 }
 
@@ -225,9 +225,11 @@ export class DocSyncClient {
     });
 
     ws.addEventListener("close", (ev) => {
-      if (ev.code === 4003) {
+      // 4003: share link revoked. 4004: moved to the trash.
+      if (ev.code === 4003 || ev.code === 4004) {
         this.closed = true;
-        this.cb.onRevoked();
+        this.discardUnsent();
+        this.cb.onRevoked(ev.reason);
         return;
       }
       this.ready = false;
@@ -264,13 +266,7 @@ export class DocSyncClient {
       return;
     }
     if (!missed) {
-      const texts = [...new Set(unsent.flatMap(opBlockIds))].map((id) => {
-        const block = this.optimisticState.blocks[id];
-        return block ? inlinePlainText(block.content) : "";
-      });
-      this.inflight = null;
-      this.buffer = [];
-      this.cb.onDiscarded(texts.filter(Boolean).join("\n"));
+      this.discardUnsent();
       return;
     }
     for (const row of missed) {
@@ -280,6 +276,18 @@ export class DocSyncClient {
     }
     this.buffer = [...(this.inflight?.ops ?? []), ...this.buffer];
     this.inflight = null;
+  }
+
+  private discardUnsent() {
+    const unsent = [...(this.inflight?.ops ?? []), ...this.buffer];
+    if (unsent.length === 0) return;
+    const texts = [...new Set(unsent.flatMap(opBlockIds))].map((id) => {
+      const block = this.optimisticState.blocks[id];
+      return block ? inlinePlainText(block.content) : "";
+    });
+    this.inflight = null;
+    this.buffer = [];
+    this.cb.onDiscarded(texts.filter(Boolean).join("\n"));
   }
 
   private recomputeOptimistic() {

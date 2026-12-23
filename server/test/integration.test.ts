@@ -803,4 +803,58 @@ describe("Artifact Server v2 E2E (Workers + DocRoom DO + D1 + R2)", () => {
     const external = await mcp("read_image", { url: "https://example.com/cat.png" });
     expect(external.isError).toBe(true);
   });
+
+  it("trashes a doc, blocks access while trashed, and restores it", async () => {
+    const created = await mcp("create_doc", { title: "Trash me", markdown: "Keep this." });
+    const id = created.payload.artifact_id as string;
+    const listed = async (path: string) =>
+      ((await (await req(path)).json()) as { artifact_id: string }[]).some(
+        (a) => a.artifact_id === id,
+      );
+
+    expect((await req(`/api/artifacts/${id}`, { method: "DELETE" })).status).toBe(200);
+    expect(await listed("/api/artifacts")).toBe(false);
+    expect(await listed("/api/trash")).toBe(true);
+    expect((await req(`/api/docs/${id}`)).status).toBe(404);
+    const edit = await mcp("patch_doc", {
+      artifact_id: id,
+      edits: [{ action: "insert_markdown", markdown: "No." }],
+    });
+    expect(edit.isError).toBe(true);
+
+    expect((await req(`/api/artifacts/${id}/restore`, { method: "POST" })).status).toBe(200);
+    expect(await listed("/api/artifacts")).toBe(true);
+    expect(await listed("/api/trash")).toBe(false);
+    const read = await mcp("read_doc", { artifact_id: id });
+    expect(JSON.stringify(read.payload)).toContain("Keep this.");
+  });
+
+  it("stops serving a trashed design's content URL until restored", async () => {
+    const design = await mcp("publish_design", {
+      title: "Trash design",
+      files: [{ path: "canvas.json", text: JSON.stringify({ boards: {} }) }],
+    });
+    const { artifact_id: id, content_url } = design.payload;
+    const status = async () => (await fetch(`${content_url}canvas.json`)).status;
+
+    await req(`/api/artifacts/${id}`, { method: "DELETE" });
+    expect(await status()).toBe(404);
+    await req(`/api/artifacts/${id}/restore`, { method: "POST" });
+    expect(await status()).toBe(200);
+  });
+
+  it("closes sockets opened on a trashed doc with 4004, for owners and guests", async () => {
+    const created = await mcp("create_doc", { title: "Gone", markdown: "x" });
+    const id = created.payload.artifact_id as string;
+    const share = await mcp("set_share", { artifact_id: id, mode: "link", role: "edit" });
+    await req(`/api/artifacts/${id}`, { method: "DELETE" });
+
+    for (const path of [`/api/docs/${id}/ws`, `/api/share/${share.payload.token}/ws`]) {
+      const ws = new WebSocket(`${BASE.replace("http", "ws")}${path}`);
+      const code = await new Promise<number>((resolve) =>
+        ws.addEventListener("close", (ev) => resolve(ev.code)),
+      );
+      expect(code).toBe(4004);
+    }
+  });
 });

@@ -11,6 +11,7 @@ import {
   react,
   readDoc,
   roomStub,
+  setDeleted,
   setFocus,
 } from "../doc-service.js";
 import type { Env } from "../env.js";
@@ -92,7 +93,8 @@ export function createApiRouter() {
 
   api.get("/share/:token/ws", async (c) => {
     const catalog = new D1CatalogStore(c.env.DB);
-    const hit = await catalog.resolveShareToken(c.req.param("token"));
+    // Trashed too: the room turns the socket away with a reason.
+    const hit = await catalog.resolveShareToken(c.req.param("token"), true);
     if (hit?.kind !== "doc") return c.json({ error: "share link not found" }, 404);
 
     const guestName = c.req.query("name")?.trim() || "Guest";
@@ -214,6 +216,16 @@ export function createApiRouter() {
     const catalog = new D1CatalogStore(c.env.DB);
     return c.json(await catalog.list({ kind, q, limit }));
   });
+
+  api.get("/trash", async (c) => c.json(await new D1CatalogStore(c.env.DB).listTrash()));
+
+  api.delete("/artifacts/:id", async (c) =>
+    c.json(await setDeleted(c.env, c.req.param("id"), true)),
+  );
+
+  api.post("/artifacts/:id/restore", async (c) =>
+    c.json(await setDeleted(c.env, c.req.param("id"), false)),
+  );
 
   api.post("/blobs", async (c) => {
     const contentType = c.req.header("content-type") ?? "application/octet-stream";

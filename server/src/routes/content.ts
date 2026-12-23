@@ -18,7 +18,8 @@ export async function serveContentOrigin(env: Env, request: Request, url: URL): 
   const row = await env.DB.prepare(
     `SELECT f.sha256, f.media_type FROM design_versions v ` +
       `JOIN design_files f ON f.version_id = v.id ` +
-      `WHERE v.content_token = ?1 AND f.path = ?2`,
+      `JOIN artifacts a ON a.id = v.artifact_id ` +
+      `WHERE v.content_token = ?1 AND f.path = ?2 AND a.deleted_at IS NULL`,
   )
     .bind(token, filePath)
     .first<{ sha256: string; media_type: string }>();

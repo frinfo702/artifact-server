@@ -81,6 +81,8 @@ interface WsSessionMeta {
   blockId?: string | null;
 }
 
+const TRASHED = "This doc was moved to the trash.";
+
 export class DocRoom extends DurableObject<Env> {
   private sql: SqlStorage;
   private initialized = false;
@@ -908,6 +910,26 @@ export class DocRoom extends DurableObject<Env> {
     this.ensureSchema();
     const url = new URL(request.url);
     const path = url.pathname;
+
+    // Every way into a doc (REST, MCP, share link, socket) comes through here, so this blocks them all.
+    if (path === "/trash" && request.method === "POST") {
+      const { deleted } = (await request.json()) as { deleted: boolean };
+      this.setMeta("deleted", deleted ? "1" : "");
+      if (deleted) {
+        for (const ws of this.ctx.getWebSockets()) ws.close(4004, TRASHED);
+      }
+      return Response.json({ deleted });
+    }
+    if (this.getMeta("deleted")) {
+      // A tab reconnecting can't read a 404 on the upgrade and would retry forever: accept, then say why.
+      if (path === "/ws" && request.headers.get("upgrade") === "websocket") {
+        const { 0: client, 1: server } = new WebSocketPair();
+        server.accept();
+        server.close(4004, TRASHED);
+        return new Response(null, { status: 101, webSocket: client });
+      }
+      return Response.json({ error: "document is in the trash" }, { status: 404 });
+    }
 
     // WebSocket upgrade
     if (path === "/ws" && request.headers.get("upgrade") === "websocket") {
