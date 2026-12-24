@@ -326,7 +326,8 @@ export function DocPage({ id, checkpoint, shareToken }: DocPageProps) {
   const focusBlock = useCallback((blockId: string) => {
     setHighlightedBlockId(blockId);
     const el = document.querySelector<HTMLElement>(`[data-id="${CSS.escape(blockId)}"]`);
-    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el?.scrollIntoView({ behavior: still ? "instant" : "smooth", block: "center" });
     window.setTimeout(() => setHighlightedBlockId((cur) => (cur === blockId ? null : cur)), 2500);
   }, []);
 

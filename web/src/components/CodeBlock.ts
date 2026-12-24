@@ -1,5 +1,6 @@
 import { createCodeBlockSpec } from "@blocknote/core";
 import { bundledLanguagesInfo } from "shiki/langs";
+import { languagePicker } from "./LanguagePicker";
 import { renderMath, renderMermaid } from "./rich-render";
 
 // Every language shiki ships; grammars load only when a block uses them.
@@ -132,18 +133,28 @@ export function CodeBlock() {
     const [block, editor] = args;
     const view = render.apply(this, args);
     const lang = LANGUAGE_IDS.get(String(block.props.language)) ?? "text";
-    const select = view.dom.querySelector("select");
-    if (select && !select.value) select.value = lang;
+    view.dom.querySelector("select")?.parentElement?.remove(); // ours replaces BlockNote's picker
     const code = view.contentDOM as HTMLElement;
     const button = copyButton(() => code.textContent ?? "");
-    const ours: Node[] = [button];
+    // One toolbar for every code block: language picker (edit mode), diagram controls, copy.
+    const editable = editor.isEditable;
+    const tools = document.createElement("div");
+    tools.className = "artifact-code-tools";
+    tools.contentEditable = "false";
+    const picker = editable
+      ? languagePicker(supportedLanguages, lang, (language) => {
+          // These re-render as a preview: keep the source open, so the cursor doesn't land in hidden text.
+          if (language === "math" || language === "mermaid") sourceOpen.set(block.id, true);
+          editor.updateBlock(block.id, { props: { language } });
+          editor.setTextCursorPosition(block.id, "end");
+          editor.focus();
+        })
+      : null;
+    if (picker) tools.append(picker.button);
+    const ours: Node[] = [tools];
 
     if (lang === "math" || lang === "mermaid") {
       const props = block.props as unknown as { view: string };
-      const editable = editor.isEditable;
-      const tools = document.createElement("div");
-      tools.className = "artifact-code-tools";
-      tools.contentEditable = "false";
       const preview = document.createElement("div");
       preview.className = "artifact-preview";
       preview.contentEditable = "false";
@@ -175,9 +186,6 @@ export function CodeBlock() {
       toggle.classList.add("artifact-code-toggle");
 
       if (editable) {
-        // The language picker moves in with the other tools.
-        const pick = select?.parentElement;
-        if (pick) tools.append(pick);
         if (lang === "mermaid") {
           tools.append(
             segmented(
@@ -192,10 +200,12 @@ export function CodeBlock() {
           );
         }
       }
-      tools.append(toggle, button);
+      tools.append(toggle);
       // Clicking the rendered output opens its source for editing.
       if (editable) {
-        output.addEventListener("click", () => {
+        output.addEventListener("click", (e) => {
+          // Dragging the scrollbar of a wide diagram is not a request to edit it.
+          if (e.target === output && e.offsetY > output.clientHeight) return;
           setOpen(true);
           editor.setTextCursorPosition(block.id, "end");
           editor.focus();
@@ -203,12 +213,16 @@ export function CodeBlock() {
       }
 
       const markOverflow = () => {
-        output.toggleAttribute("data-overflow", output.scrollWidth > output.clientWidth + 1);
-        output.toggleAttribute(
-          "data-end",
-          output.scrollLeft + output.clientWidth >= output.scrollWidth - 1,
-        );
+        const hidden = output.scrollWidth - output.clientWidth;
+        output.toggleAttribute("data-overflow", hidden > 1);
+        output.toggleAttribute("data-more-left", output.scrollLeft > 1);
+        output.toggleAttribute("data-more-right", output.scrollLeft < hidden - 1);
+        // Focusable while it scrolls, so arrow keys reach both ends.
+        if (hidden > 1) output.tabIndex = 0;
+        else output.removeAttribute("tabindex");
       };
+      const resized = new ResizeObserver(markOverflow);
+      resized.observe(output);
       output.addEventListener("scroll", markOverflow, { passive: true });
       let seq = 0;
       let good = false;
@@ -253,17 +267,23 @@ export function CodeBlock() {
         void draw();
       });
 
-      view.dom.append(tools, preview);
-      ours.push(tools, preview);
+      view.dom.append(preview);
+      ours.push(preview);
       const destroy = view.destroy;
       view.destroy = () => {
         observer.disconnect();
+        resized.disconnect();
         window.clearTimeout(timer);
         destroy?.();
       };
-    } else {
-      view.dom.append(button);
     }
+    tools.append(button);
+    view.dom.append(tools);
+    const teardown = view.destroy;
+    view.destroy = () => {
+      picker?.close();
+      teardown?.();
+    };
 
     // These elements are ours: ProseMirror should neither handle their events nor redraw the block when they change.
     const isOurs = (n: Node | null) => !!n && ours.some((o) => o.contains(n));

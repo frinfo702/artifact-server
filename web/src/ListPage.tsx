@@ -1,5 +1,5 @@
 import { Globe, Plus, Search, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type ListItem, api } from "./api";
 import { navigate, onLinkClick } from "./router";
 
@@ -12,6 +12,9 @@ export function ListPage() {
   const [error, setError] = useState<string>();
   const [trash, setTrash] = useState<Awaited<ReturnType<typeof api.trash>>>([]);
   const [undo, setUndo] = useState<{ id: string; title: string }>();
+  // Outlives `undo`, so the toast still has its text while it slides out.
+  const toast = useRef(undo);
+  if (undo) toast.current = undo;
   // Bumped after a delete or restore to reload both lists.
   const [version, setVersion] = useState(0);
 
@@ -173,13 +176,16 @@ export function ListPage() {
         </details>
       )}
 
-      {undo && (
-        <output className="fixed bottom-6 left-1/2 flex max-w-[calc(100%-40px)] -translate-x-1/2 items-center gap-4 rounded-lg bg-neutral-900 px-4 py-2 text-xs text-white">
-          <span className="truncate">Moved “{undo.title}” to Trash</span>
+      {toast.current && (
+        <output
+          data-open={undo ? "" : undefined}
+          className="toast fixed bottom-6 left-1/2 flex max-w-[calc(100%-40px)] -translate-x-1/2 items-center gap-4 rounded-lg bg-neutral-900 px-4 py-2 text-xs text-white"
+        >
+          <span className="truncate">Moved “{toast.current.title}” to Trash</span>
           <button
             type="button"
             className="flex-none cursor-pointer font-semibold"
-            onClick={() => move(undo.id, undo.title, false)}
+            onClick={() => toast.current && move(toast.current.id, toast.current.title, false)}
           >
             Undo
           </button>

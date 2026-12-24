@@ -543,7 +543,8 @@ export function CommentLayer(p: CommentLayerProps) {
     const r = range?.getBoundingClientRect();
     if (r && r.top > 56 && r.bottom < innerHeight) return;
     const el = c && p.column?.querySelector(`[data-id="${CSS.escape(c.anchor.block_id)}"]`);
-    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el?.scrollIntoView({ behavior: still ? "instant" : "smooth", block: "center" });
   }, [active, p.comments, p.column]);
 
   const props = {

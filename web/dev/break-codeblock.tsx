@@ -10,6 +10,7 @@ const LABELS: Record<FixtureName, string> = {
   empty: "Empty",
   one: "One",
   many: "300 blocks",
+  diagrams: "Diagrams",
 };
 
 function readParams() {

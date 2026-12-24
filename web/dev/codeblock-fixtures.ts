@@ -106,5 +106,25 @@ export const many: Block[] = Array.from({ length: 300 }, (_, i) =>
   ),
 );
 
-export const FIXTURES = { demo, worst, empty, one, many } as const;
+const WIDE_LR = `flowchart LR\n${Array.from({ length: 14 }, (_, i) => `  N${i}[Service number ${i}] --> N${i + 1}[Service number ${i + 1}]`).join("\n")}`;
+const SEQ = `sequenceDiagram\n${Array.from({ length: 10 }, (_, i) => `  participant P${i} as Participant ${i}`).join("\n")}\n  P0->>P9: a long message across every participant`;
+const TALL = `flowchart TD\n${Array.from({ length: 12 }, (_, i) => `  T${i} --> T${i + 1}`).join("\n")}`;
+const view = (b: Block, v: string): Block => ({ ...b, props: { ...b.props, view: v } });
+
+export const diagrams: Block[] = [
+  code("g-wide", "mermaid", WIDE_LR),
+  p("g-p1", "sequence:"),
+  code("g-seq", "mermaid", SEQ),
+  p("g-p2", "split:"),
+  view(code("g-split", "mermaid", WIDE_LR), "split"),
+  p("g-p3", "tall:"),
+  code("g-tall", "mermaid", TALL),
+  p("g-p4", "math:"),
+  code("g-math", "math", "\\sum_{i=1}^{n} x_i = 1"),
+  code("g-bad", "mermaid", "flowchart LR\n  A -->"),
+  code("g-empty", "mermaid", ""),
+  p("g-p5", "end"),
+];
+
+export const FIXTURES = { demo, worst, empty, one, many, diagrams } as const;
 export type FixtureName = keyof typeof FIXTURES;

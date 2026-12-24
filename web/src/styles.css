@@ -188,7 +188,7 @@ body {
   left: -14.5px;
 }
 
-/* Code block: light sheet, shiki colors (github-light), copy in the top-right corner. */
+/* Code block: light sheet, shiki colors (github-light), toolbar in the top-right corner. */
 .bn-editor .bn-block-content[data-content-type="codeBlock"] {
   margin-block: 10px;
   border-radius: 10px;
@@ -204,26 +204,22 @@ body {
   display: block;
   min-width: max-content;
   min-height: 1.7em; /* an empty block keeps one line of height */
-  padding-right: 44px; /* scrolled to the end, line 1 clears the copy button */
+  padding-right: 44px; /* read mode: scrolled to the end, line 1 clears the copy button */
   font: inherit;
 }
-/* Language picker: edit mode only, beside the copy button. */
-.bn-editor[contenteditable="false"] .bn-block-content[data-content-type="codeBlock"] > div:has(> select) {
-  display: none;
+/* Edit mode: the toolbar also holds the language, too wide to overlap line 1, so it gets its own row. */
+.bn-editor[contenteditable="true"] .bn-block-content[data-content-type="codeBlock"] > pre {
+  padding-top: 36px;
 }
-.bn-editor .bn-block-content[data-content-type="codeBlock"] > div > select {
-  top: 11px;
-  left: auto;
-  right: 42px;
-  font: 500 12px / 20px var(--sans);
-  color: var(--ink);
-  text-align: right;
+/* Split, side by side: the toolbar is over the diagram half. */
+@media (min-width: 721px) {
+  .bn-editor[contenteditable="true"] .bn-block-content[data-content-type="codeBlock"]:has(> .artifact-preview[data-split]) > pre {
+    padding-top: 14px;
+  }
 }
 
 .artifact-code-copy {
-  position: absolute;
-  top: 7px;
-  right: 7px;
+  position: relative;
   display: grid;
   place-items: center;
   width: 28px;
@@ -231,9 +227,7 @@ body {
   border: 0;
   border-radius: 7px;
   cursor: pointer;
-  /* Opaque so a long line scrolling underneath doesn't show through. */
-  background: #f6f6f4;
-  box-shadow: -8px 0 8px #f6f6f4;
+  background: transparent;
   color: rgba(17, 17, 17, 0.45);
   transition: background-color 150ms ease-out, color 150ms ease-out, transform 120ms var(--ease-out);
 }
@@ -332,7 +326,7 @@ body {
 }
 /* Boxed and toggle blocks start their first line lower than a paragraph does. */
 .bn-side-menu[data-block-type="callout"] { transform: translateY(9px); }
-.bn-side-menu[data-block-type="codeBlock"] { transform: translateY(25px); }
+.bn-side-menu[data-block-type="codeBlock"] { transform: translateY(17px); } /* level with the toolbar */
 .bn-side-menu[data-block-type="toggleListItem"] { transform: translateY(2px); }
 .bn-shadcn .bn-side-menu .bn-button {
   width: 18px !important;
@@ -671,9 +665,6 @@ body {
 .bn-block-content[data-content-type="codeBlock"]:has(> .artifact-preview:not([data-source], [data-split])) > pre {
   display: none;
 }
-.bn-block-content[data-content-type="codeBlock"]:has(> .artifact-preview[data-source], > .artifact-preview[data-split]) > pre {
-  padding-top: 42px; /* the tools sit above the first line */
-}
 .bn-block-content[data-content-type="codeBlock"]:has(> .artifact-preview) > pre > code { padding-right: 0; }
 .artifact-preview { padding: 22px 20px; }
 .artifact-preview[data-source]:not([data-split]) { border-top: 1px solid rgba(0, 0, 0, 0.06); }
@@ -684,8 +675,12 @@ body {
 .artifact-preview-out .katex-display { margin: 0; }
 .artifact-preview-out .katex-display > .katex { text-align: center; }
 .artifact-preview-out[data-empty] { text-align: center; }
-.artifact-preview-out:has(> svg) { display: flex; justify-content: center; }
-.artifact-preview-out > svg { max-width: 100%; height: auto; }
+/* Auto margins center a diagram that fits and pin a wider one to the left, so both ends scroll into view
+   (flex centering would push the left end out of reach). */
+.artifact-preview-out > svg { display: block; margin-inline: auto; max-width: 100%; height: auto; }
+.artifact-preview-out[data-overflow]::-webkit-scrollbar { height: 8px; }
+.artifact-preview-out[data-overflow]::-webkit-scrollbar-thumb { border-radius: 4px; background: rgba(0, 0, 0, 0.18); }
+.artifact-preview-out:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .artifact-preview-error { margin: 10px 0 0; font: 12px / 1.5 var(--sans); color: #b42318; overflow-wrap: anywhere; }
 .artifact-preview-error:empty { display: none; }
 
@@ -696,7 +691,14 @@ body {
 }
 .bn-block-content[data-content-type="codeBlock"]:has(> .artifact-preview[data-split]) > pre { grid-area: 1 / 1; }
 .artifact-preview[data-split] { grid-area: 1 / 2; }
-.artifact-preview[data-split] { padding-top: 42px; border-left: 1px solid rgba(0, 0, 0, 0.06); min-width: 0; }
+.artifact-preview[data-split] {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  padding-top: 42px; /* the tools sit above the diagram */
+  border-left: 1px solid rgba(0, 0, 0, 0.06);
+}
 @media (max-width: 720px) {
   .bn-block-content[data-content-type="codeBlock"]:has(> .artifact-preview[data-split]) { grid-template-columns: minmax(0, 1fr); }
   .artifact-preview[data-split] { grid-area: 2 / 1; }
@@ -720,27 +722,19 @@ body {
 }
 .bn-block-content[data-content-type="codeBlock"]:is(:hover, :focus-within) > .artifact-code-tools,
 .artifact-code-tools:focus-within,
-.bn-block-content[data-content-type="codeBlock"]:has(> .artifact-preview[data-source], > .artifact-preview[data-split]) > .artifact-code-tools {
+.artifact-code-tools:has(> [aria-expanded="true"]),
+.bn-block-content[data-content-type="codeBlock"]:has(> .artifact-preview[data-split]) > .artifact-code-tools {
+  opacity: 1;
+}
+/* In its own row the toolbar covers nothing: always shown, so the row never reads as a blank gap. */
+.bn-editor[contenteditable="true"] .bn-block-content[data-content-type="codeBlock"]:is(:not(:has(> .artifact-preview)), :has(> .artifact-preview[data-source])) > .artifact-code-tools {
   opacity: 1;
 }
 @media (hover: none) { .artifact-code-tools { opacity: 1; } }
 /* Nothing to pick or copy while only the render shows. */
-.bn-block-content[data-content-type="codeBlock"]:has(> .artifact-preview:not([data-source], [data-split])) > .artifact-code-tools > :is(.artifact-code-copy, div:has(> select)) {
+.bn-block-content[data-content-type="codeBlock"]:has(> .artifact-preview:not([data-source], [data-split])) > .artifact-code-tools > :is(.artifact-code-copy, .artifact-code-lang) {
   display: none;
 }
-.artifact-code-tools > .artifact-code-copy { position: static; box-shadow: none; }
-.artifact-code-tools select {
-  max-width: 140px;
-  padding: 0 4px;
-  border: 0;
-  background: transparent;
-  font: 500 12px / 28px var(--sans);
-  color: var(--ink-muted);
-  text-align: right;
-  cursor: pointer;
-  appearance: none;
-}
-.artifact-code-tools select:focus-visible { outline: 2px solid var(--ring); border-radius: 6px; }
 .artifact-code-tool {
   display: grid;
   place-items: center;
@@ -759,6 +753,54 @@ body {
 @media (hover: hover) and (pointer: fine) {
   .artifact-code-tool:hover { background: #ebebe8; color: var(--ink); }
 }
+.artifact-code-lang { display: flex; align-items: center; gap: 6px; margin-right: 2px; padding: 0 8px; font: 500 12px / 1 var(--sans); }
+.artifact-code-lang::after { /* chevron */
+  content: "";
+  width: 4px;
+  height: 4px;
+  margin-top: -3px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.artifact-code-lang[aria-expanded="true"] { background: #e9e9e6; color: var(--ink); }
+
+/* Language palette: top layer, placed by popover.ts. */
+.artifact-lang-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: 232px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 10px 28px rgba(0, 0, 0, 0.12);
+  color: var(--ink);
+  font: 460 13px / 1.4 var(--sans);
+  overflow: hidden;
+}
+.artifact-lang-menu[data-animate] { animation: more-in 160ms var(--ease-out); transform-origin: var(--ox, 0) 0; }
+.artifact-lang-menu[data-animate][data-side="top"] { transform-origin: var(--ox, 0) 100%; }
+@media (prefers-reduced-motion: reduce) { .artifact-lang-menu[data-animate] { animation-name: pane-fade; } }
+.artifact-lang-menu > input {
+  width: calc(100% - 16px);
+  margin: 8px 8px 4px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: #f6f6f4;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+.artifact-lang-menu > input:focus { box-shadow: inset 0 0 0 1px #3165c4, 0 0 0 2px rgba(49, 101, 196, 0.2); }
+.artifact-lang-menu > [role="listbox"] { max-height: min(280px, 40vh); overflow-y: auto; overscroll-behavior: contain; padding: 4px; }
+.artifact-lang-menu [role="listbox"]:not(:has([role="option"])) { padding: 8px 12px 12px; color: var(--ink-muted); }
+.artifact-lang-menu [role="option"] { display: flex; justify-content: space-between; gap: 8px; padding: 5px 8px; border-radius: 6px; cursor: pointer; }
+.artifact-lang-menu [role="option"][data-active] { background: #f0f0ed; }
+.artifact-lang-menu [role="option"][aria-selected="true"]::after { content: "✓"; color: var(--ink-muted); }
 .artifact-code-seg { display: flex; gap: 1px; padding: 2px; margin-right: 4px; border-radius: 9px; background: rgba(0, 0, 0, 0.035); }
 .artifact-code-seg > .artifact-code-tool { min-width: 26px; height: 24px; padding: 0 7px; font: 500 12px / 1 var(--sans); }
 .artifact-code-seg > .artifact-code-tool[aria-pressed="true"] { background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
@@ -1037,11 +1079,15 @@ body {
 .bn-block-content[data-content-type="codeBlock"]:has(> .artifact-preview[data-split]) .artifact-code-toggle { display: none; }
 .fn-ref[data-missing] { font: 0.86em var(--mono); vertical-align: baseline; color: var(--ink-muted); }
 .fn-note-n { min-width: 1.9em; text-align: right; padding-right: 2px; }
-/* A wide equation scrolls; the fade says there is more. */
-.artifact-preview-out[data-overflow]:not([data-end]) {
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+/* A wide diagram or equation scrolls; a fade on either side says there is more. */
+.artifact-preview-out[data-overflow] {
+  --fade-left: 0px;
+  --fade-right: 0px;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-left), #000 calc(100% - var(--fade-right)), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade-left), #000 calc(100% - var(--fade-right)), transparent);
 }
+.artifact-preview-out[data-more-left] { --fade-left: 40px; }
+.artifact-preview-out[data-more-right] { --fade-right: 40px; }
 .bn-block:has(> .bn-block-content[data-style="peek"] > div > .bn-toggle-wrapper[data-show-children="false"]):has(> .bn-block-content .artifact-peek-more[hidden]) > .bn-block-group {
   height: auto;
   margin-bottom: 0;
@@ -1159,6 +1205,21 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .side-pane, .side-pane[data-open] { transform: none; }
   .float-pop[data-state] { animation-name: none; }
+}
+
+/* "Moved to Trash" toast: in and out through the bottom edge. */
+.toast {
+  opacity: 0; transform: translateY(calc(100% + 24px)); visibility: hidden;
+  transition: transform 400ms ease, opacity 400ms ease, visibility 0s 400ms;
+}
+.toast[data-open] {
+  opacity: 1; transform: none; visibility: visible;
+  transition: transform 400ms ease, opacity 400ms ease;
+  @starting-style { opacity: 0; transform: translateY(calc(100% + 24px)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast { transform: none; }
+  .toast[data-open] { @starting-style { transform: none; } }
 }
 
 .comments-pane-row { transition: background-color 150ms ease; }

@@ -346,12 +346,14 @@ function MinimalDragHandleButton() {
     editor,
     selector: (state) => state?.block,
   });
+  const [open, setOpen] = useState(false);
 
   if (!block) return null;
 
   return (
     <Components.Generic.Menu.Root
       onOpenChange={(open: boolean) => {
+        setOpen(open);
         if (open) {
           sideMenu.freezeMenu();
         } else {
@@ -371,6 +373,10 @@ function MinimalDragHandleButton() {
         />
       </Components.Generic.Menu.Trigger>
       <DragHandleMenu />
+      {/* Frame the code block the menu acts on. A style rule, because ProseMirror owns the block's DOM. */}
+      {open && block.type === "codeBlock" && (
+        <style>{`.bn-block[data-id="${CSS.escape(block.id)}"] > .bn-block-content { outline: 2px solid #3165c4; outline-offset: 1px; }`}</style>
+      )}
     </Components.Generic.Menu.Root>
   );
 }
