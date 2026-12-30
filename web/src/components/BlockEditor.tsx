@@ -27,7 +27,6 @@ import {
   TableCellButton,
   type TableCellButtonProps,
   TableHandle,
-  TableHandleMenu,
   type TableHandleMenuProps,
   type TableHandleProps,
   TableHandlesController,
@@ -410,13 +409,21 @@ function MinimalSideMenu() {
 
 const ALIGNMENTS = ["left", "center", "right"] as const;
 
+const { DropdownMenuContent } = ShadCNDefaultComponents.DropdownMenu;
+
 /** Row and column actions. GFM aligns whole columns, so alignment lives here, not per cell. */
 function TableMenu(props: TableHandleMenuProps) {
   const Components = useComponentsContext() as Components;
   const editor = useBlockNoteEditor(schema);
   const table = useExtensionState(TableHandlesExtension, {
     editor,
-    selector: (state) => state && { block: state.block, col: state.colIndex },
+    selector: (state) =>
+      state && {
+        block: state.block,
+        col: state.colIndex,
+        row: state.rowIndex,
+        colWidth: state.referencePosCell?.width ?? 0,
+      },
   });
   const align = (textAlignment: (typeof ALIGNMENTS)[number]) => {
     const block = table?.block && editor.getBlock(table.block.id);
@@ -430,9 +437,31 @@ function TableMenu(props: TableHandleMenuProps) {
     editor.updateBlock(block, { type: "table", content: { ...content, rows } } as never);
   };
   const row = props.orientation === "row";
+  const index = row ? table?.row : table?.col;
+  const cells = row
+    ? `tr:nth-child(${(index ?? 0) + 1}) > *`
+    : `tr > :nth-child(${(index ?? 0) + 1})`;
 
   return (
-    <TableHandleMenu {...props}>
+    // Not BlockNote's TableHandleMenu: it can't be placed, and would open on top of the tinted cells.
+    // Row: end-aligned to the handle, so the menu stays left of the table. Column:
+    // the handle (15px) is centred on the column, so this offset starts the menu at the column's right edge.
+    // sticky: by default Radix caps the offset at the handle's own edge.
+    <DropdownMenuContent
+      className="bn-table-handle-menu"
+      {...(row
+        ? { align: "end" }
+        : {
+            align: "start",
+            sticky: "always",
+            alignOffset: ((table?.colWidth ?? 0) + 15) / 2 + 4,
+          })}
+    >
+      {/* Tint the row or column the open menu acts on. A style rule, because ProseMirror owns the cells' DOM.
+          Inside the menu content, which only mounts while open; TableMenu itself mounts on hover. */}
+      {table?.block && index !== undefined && (
+        <style>{`.bn-block[data-id="${CSS.escape(table.block.id)}"] > .bn-block-content ${cells} { background-color: #e3ecfa !important; }`}</style>
+      )}
       <DeleteButton orientation={props.orientation} />
       {row ? (
         <>
@@ -450,7 +479,7 @@ function TableMenu(props: TableHandleMenuProps) {
           ))}
         </>
       )}
-    </TableHandleMenu>
+    </DropdownMenuContent>
   );
 }
 

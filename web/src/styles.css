@@ -426,6 +426,11 @@ body {
     background: rgba(0, 0, 0, 0.05) !important;
   }
 }
+/* Table handle with its menu open. After the hover rule, which would otherwise win. */
+.bn-shadcn .bn-table-handle[aria-expanded="true"] {
+  color: #fff !important;
+  background: #3165c4 !important;
+}
 
 /* Compact elevated paper floating selection & link toolbars */
 .artifact-floating-toolbar-wrap {
