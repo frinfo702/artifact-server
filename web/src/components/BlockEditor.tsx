@@ -69,6 +69,7 @@ import { MarkdownInputRules, markdownPasteHandler, pasteMarkdown } from "./Markd
 import { ReactionMenu } from "./Reactions";
 import { applyRemoteBlocks } from "./remote";
 import { GroupedSlashMenu, slashItems } from "./SlashMenu";
+import { TableDrop } from "./TableDrop";
 import { TableKeys } from "./TableKeys";
 import { type BnPartialBlock, schema } from "./schema";
 
@@ -567,7 +568,7 @@ export function BlockEditor({
       initialContent: initialBn,
       uploadFile: (file: File) => api.uploadBlob(file),
       pasteHandler: markdownPasteHandler(coreBlocksToBn),
-      extensions: [MarkdownInputRules, TableKeys()],
+      extensions: [MarkdownInputRules, TableKeys(), TableDrop()],
     },
     [docKey],
   );
