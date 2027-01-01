@@ -33,7 +33,7 @@ import {
   TriangleAlert,
   Workflow,
 } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { nextFootnoteLabel } from "./Footnotes";
 import type { Editor } from "./schema";
 
@@ -297,16 +297,19 @@ function score(item: Item, q: string): number {
   return q.length > 1 ? 20 : 0;
 }
 
-export interface SlashItem {
+/** A row in the editor's suggestion menus ("/" and "@"). */
+export interface MenuItem {
+  id: string;
   title: string;
-  item: Item;
-  /** Group header shown above this item (only when not filtering). */
-  header?: Group;
+  icon: LucideIcon;
+  hint?: ReactNode;
+  /** Group header shown above this item. */
+  header?: string;
   onItemClick: () => void;
 }
 
 /** Ranked items for the query; catalogue order breaks ties. Empty query: everything, grouped. */
-export function slashItems(editor: Editor, query: string, openEmoji: () => void): SlashItem[] {
+export function slashItems(editor: Editor, query: string, openEmoji: () => void): MenuItem[] {
   const q = query.trim().toLowerCase();
   const ranked = q
     ? ITEMS.map((item) => ({ item, s: score(item, q) }))
@@ -315,19 +318,25 @@ export function slashItems(editor: Editor, query: string, openEmoji: () => void)
         .map((m) => m.item)
     : ITEMS;
   return ranked.map((item, i) => ({
+    id: item.id,
     title: item.name,
-    item,
+    icon: item.icon,
+    hint: item.md && <code className="sg-md">{item.md}</code>,
     header: !q && item.group !== ranked[i - 1]?.group ? item.group : undefined,
     onItemClick: () => item.run(editor, openEmoji),
   }));
 }
 
-/** Grouped: a vertical list in groups, icon + name + the Markdown it stands for. */
-export function GroupedSlashMenu({
+/** Grouped: a vertical list in groups, icon + name + hint. */
+function GroupedMenu({
   items,
   selectedIndex,
+  loadingState,
   onItemClick,
-}: SuggestionMenuProps<SlashItem>) {
+  label,
+  empty,
+  className = "",
+}: SuggestionMenuProps<MenuItem> & { label: string; empty: string; className?: string }) {
   const menu = useRef<HTMLDivElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: selectedIndex is the trigger; the selected row is found in the DOM.
   useEffect(() => {
@@ -336,20 +345,45 @@ export function GroupedSlashMenu({
       ?.querySelector('[aria-selected="true"]')
       ?.parentElement?.scrollIntoView({ block: "nearest" });
   }, [selectedIndex]);
-  if (!items.length) {
+  const shown = items.length > 0;
+  // An opening animation grows out of the typed character. BlockNote doesn't say which side it chose, so read it once placed.
+  useEffect(() => {
+    if (!shown) return;
+    const frame = requestAnimationFrame(() => {
+      const at = document.querySelector(".bn-suggestion-decorator")?.getBoundingClientRect();
+      if (!menu.current || !at) return;
+      const r = menu.current.getBoundingClientRect();
+      menu.current.style.transformOrigin = `${at.left - r.left}px ${at.top > r.top ? "100%" : "0"}`;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [shown]);
+  if (!shown) {
+    const loading = loadingState === "loading-initial";
     return (
-      <div className="sg-menu sg-empty" role="status">
-        No matching blocks
+      <div
+        id="bn-suggestion-menu"
+        className={`sg-menu sg-empty ${className}`}
+        role="status"
+        data-loading={loading || undefined}
+      >
+        {loading ? "Loading…" : empty}
         <span>Esc to close</span>
       </div>
     );
   }
   return (
-    <div ref={menu} className="sg-menu" role="listbox" aria-label="Insert">
+    // BlockNote points the editor's aria-controls and aria-activedescendant at these ids.
+    <div
+      ref={menu}
+      id="bn-suggestion-menu"
+      className={`sg-menu ${className}`}
+      role="listbox"
+      aria-label={label}
+    >
       {items.map((s, i) => {
-        const Icon = s.item.icon;
+        const Icon = s.icon;
         return (
-          <div key={s.item.id}>
+          <div key={s.id}>
             {s.header && (
               <div className="sg-group" role="presentation">
                 {s.header}
@@ -358,7 +392,7 @@ export function GroupedSlashMenu({
             {/* biome-ignore lint/a11y/useFocusableInteractive: focus stays in the editor, which drives the list by keyboard. */}
             {/* biome-ignore lint/a11y/useKeyWithClickEvents: same; arrows and Enter go through the editor. */}
             <div
-              id={`slash-opt-${i}`}
+              id={`bn-suggestion-menu-item-${i}`}
               role="option"
               aria-selected={i === selectedIndex}
               className="sg-option"
@@ -368,8 +402,8 @@ export function GroupedSlashMenu({
               <span className="sg-icon">
                 <Icon size={13} strokeWidth={1.75} aria-hidden />
               </span>
-              <span className="sg-name">{s.item.name}</span>
-              {s.item.md && <code className="sg-md">{s.item.md}</code>}
+              <span className="sg-name">{s.title}</span>
+              {s.hint}
             </div>
           </div>
         );
@@ -377,3 +411,11 @@ export function GroupedSlashMenu({
     </div>
   );
 }
+
+export const SlashMenu = (props: SuggestionMenuProps<MenuItem>) => (
+  <GroupedMenu {...props} label="Insert" empty="No matching blocks" />
+);
+
+export const MentionMenu = (props: SuggestionMenuProps<MenuItem>) => (
+  <GroupedMenu {...props} label="Mention" empty="No matching mentions" className="mention-menu" />
+);

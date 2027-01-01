@@ -54,10 +54,13 @@ import {
   normalizeBlockProps,
 } from "@artifact/core";
 import {
+  Bot,
   ChevronDown,
   Eraser,
+  FileText,
   GripVertical,
   MessageSquarePlus,
+  Palette,
   Plus,
   SmilePlus,
 } from "lucide-react";
@@ -68,7 +71,7 @@ import { collectFootnotes, setFootnoteNotes } from "./Footnotes";
 import { MarkdownInputRules, markdownPasteHandler, pasteMarkdown } from "./MarkdownInput";
 import { ReactionMenu } from "./Reactions";
 import { applyRemoteBlocks } from "./remote";
-import { GroupedSlashMenu, slashItems } from "./SlashMenu";
+import { MentionMenu, type MenuItem, SlashMenu, slashItems } from "./SlashMenu";
 import { TableDrop } from "./TableDrop";
 import { TableKeys } from "./TableKeys";
 import { type BnPartialBlock, schema } from "./schema";
@@ -398,6 +401,9 @@ const SIDE_MENU_OPTIONS = {
     ],
   },
 };
+
+// .mention-menu animates itself: a fade on BlockNote's wrapper would switch off its glass blur meanwhile.
+const MENTION_MENU_OPTIONS = { useTransitionStylesProps: { duration: 0 } };
 
 function MinimalSideMenu() {
   return (
@@ -831,11 +837,12 @@ export function BlockEditor({
   const getMentionItems = useCallback(
     async (query: string) => {
       const items = await api.list({ q: query || undefined }).catch(() => []);
-      const mentionables = [
+      const mentionables: MenuItem[] = [
         {
+          id: "agent",
           title: "agent (Ask AI assistant)",
-          subtext: "Mention agent in doc or comments",
-          group: "Agents",
+          icon: Bot,
+          header: "Agents",
           onItemClick: () => {
             editor.insertInlineContent([
               { type: "artifactMention", props: { artifactId: "agent", title: "agent" } },
@@ -844,9 +851,10 @@ export function BlockEditor({
           },
         },
         ...items.map((it) => ({
+          id: it.artifact_id,
           title: it.title,
-          subtext: `${it.kind === "design" ? "Design" : "Doc"} · ${it.artifact_id}`,
-          group: "Documents & Designs",
+          icon: it.kind === "design" ? Palette : FileText,
+          hint: it.kind === "design" && <span className="sg-hint">Design</span>,
           onItemClick: () => {
             editor.insertInlineContent([
               {
@@ -858,7 +866,10 @@ export function BlockEditor({
           },
         })),
       ];
-      return filterSuggestionItems(mentionables, query);
+      const found = filterSuggestionItems(mentionables, query);
+      const first = found.find((m) => m.id !== "agent");
+      if (first) first.header = "Documents & Designs";
+      return found;
     },
     [editor],
   );
@@ -920,12 +931,18 @@ export function BlockEditor({
               floatingUIOptions={toolbarOptions}
             />
           </div>
-          <SuggestionMenuController triggerCharacter="@" getItems={getMentionItems} />
+          <SuggestionMenuController
+            triggerCharacter="@"
+            getItems={getMentionItems}
+            suggestionMenuComponent={MentionMenu}
+            onItemClick={(item) => item.onItemClick()}
+            floatingUIOptions={MENTION_MENU_OPTIONS}
+          />
           {editable && (
             <SuggestionMenuController
               triggerCharacter="/"
               getItems={getSlashItems}
-              suggestionMenuComponent={GroupedSlashMenu}
+              suggestionMenuComponent={SlashMenu}
               onItemClick={(item) => item.onItemClick()}
             />
           )}

@@ -1074,6 +1074,15 @@ body {
 .sg-icon { display: grid; place-items: center; flex-shrink: 0; width: 18px; height: 18px; border-radius: 4px; background: rgba(0, 0, 0, 0.04); color: rgba(17, 17, 17, 0.7); }
 .sg-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sg-md { flex-shrink: 0; white-space: nowrap; font: 11px var(--mono); color: var(--ink-muted); }
+.sg-hint { flex-shrink: 0; font-size: 11px; color: var(--ink-muted); }
+.mention-menu { width: min(360px, 100vw - 20px); animation: more-in 160ms var(--ease-out); transform-origin: 0 0; }
+/* Moving the selection is instant: it follows the arrow keys. */
+.mention-menu .sg-option[aria-selected="true"] { background: #e3ecfa; }
+.mention-menu .sg-option[aria-selected="true"] .sg-icon { background: rgba(49, 101, 196, 0.12); color: #3165c4; }
+.mention-menu .sg-option:active { background: #d3e0f6; }
+@media (prefers-reduced-motion: reduce) { .mention-menu { animation-name: pane-fade; } }
+/* Only a slow load gets to show this. */
+.sg-empty[data-loading] { animation: pane-fade 150ms ease-out 200ms backwards; }
 .sg-empty { display: flex; justify-content: space-between; gap: 16px; padding: 8px 10px; font-size: 13px; color: var(--ink-muted); }
 .sg-empty span { color: rgba(0, 0, 0, 0.3); white-space: nowrap; }
 /* Toggle chevron: muted until hovered or open, turns on open. */
