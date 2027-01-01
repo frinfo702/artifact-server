@@ -3,7 +3,7 @@
  * Import parses GFM (+ math, footnotes, alerts, <details>) with mdast; export writes the same dialect back.
  */
 
-import type { Html, Nodes, Parent, PhrasingContent, Root, RootContent } from "mdast";
+import type { Html, ListItem, Nodes, Parent, PhrasingContent, Root, RootContent } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { mathFromMarkdown } from "mdast-util-math";
@@ -543,6 +543,18 @@ function inlineOf(nodes: PhrasingContent[], ctx: Ctx): InlineNode[] {
 
 const ALERT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(\n|$)/i;
 
+/** GFM reads a task box with no text after it as the literal "[ ]"; make it the empty task it was written as. */
+function emptyTask(item: ListItem, ctx: Ctx) {
+  const [first] = item.children;
+  if (item.checked != null || first?.type !== "paragraph" || !first.position) return;
+  const box = /^\[([ xX])\]$/.exec(
+    ctx.src.slice(first.position.start.offset, first.position.end.offset),
+  );
+  if (!box) return;
+  item.checked = box[1] !== " ";
+  first.children = [];
+}
+
 /** Block-level mdast nodes into drafts under `parent`. <details> HTML may open in one sibling and close in a later one. */
 function flow(nodes: RootContent[], parent: string | null, ctx: Ctx) {
   const stack: (string | null)[] = [parent];
@@ -610,6 +622,7 @@ function block(
     }
     case "list":
       node.children.forEach((item, i) => {
+        emptyTask(item, ctx);
         const type: BlockType =
           item.checked != null
             ? "checkListItem"
@@ -682,14 +695,18 @@ function block(
         let rest = v.slice(open[0].length);
         const summary = /^\s*<summary\b[^>]*>([\s\S]*?)<\/summary>/i.exec(rest);
         if (summary) rest = rest.slice(summary[0].length);
+        const label = summary?.[1].trim().replace(/\s*\n\s*/g, " ") ?? "";
+        const heading = /^<h([1-6])\b[^>]*>(.*)<\/h\1>$/i.exec(label);
         const style = attrs(open[1])["data-style"];
-        const id = add(
-          ctx,
-          cur,
-          "toggleListItem",
-          style ? { style } : {},
-          summary ? inlineMarkdownToNodes(summary[1].trim().replace(/\s*\n\s*/g, " ")) : [],
-        );
+        const id = heading
+          ? add(
+              ctx,
+              cur,
+              "heading",
+              { level: Number(heading[1]), isToggleable: true },
+              inlineMarkdownToNodes(heading[2].trim()),
+            )
+          : add(ctx, cur, "toggleListItem", style ? { style } : {}, inlineMarkdownToNodes(label));
         const end = rest.toLowerCase().lastIndexOf("</details>");
         const body = end >= 0 ? rest.slice(0, end) : rest;
         if (body.trim()) flow(parse(body).children, id, { ...ctx, src: body });
@@ -777,6 +794,15 @@ function fenceFor(code: string): string {
   return "`".repeat(Math.max(3, longest + 1));
 }
 
+function details(attrs: string, summary: string, kids: BlockTreeNode[]): string[] {
+  return [
+    `<details${attrs}>`,
+    `<summary>${summary}</summary>`,
+    ...(kids.length ? ["", ...renderSiblings(kids), ""] : []),
+    "</details>",
+  ];
+}
+
 function renderBlock(n: BlockTreeNode, marker: string): string[] {
   const kids = n.children;
   const text = isTableContent(n.content) ? "" : inlineNodesToMarkdown(n.content);
@@ -785,6 +811,7 @@ function renderBlock(n: BlockTreeNode, marker: string): string[] {
   switch (n.type) {
     case "heading": {
       const level = Math.min(6, Math.max(1, Number(n.props.level ?? 2)));
+      if (n.props.isToggleable) return details("", `<h${level}>${line}</h${level}>`, kids);
       own = [`${"#".repeat(level)} ${line.replace(/(^|\s)(#+)$/, "$1\\$2")}`.trimEnd()];
       break;
     }
@@ -793,7 +820,9 @@ function renderBlock(n: BlockTreeNode, marker: string): string[] {
     case "checkListItem": {
       const first = (marker + line).trimEnd();
       if (!kids.length) return [first];
-      const gap = kids.some((k) => !LIST_TYPES.has(k.type)) ? [""] : [];
+      // No gap under an empty item: a blank line after a bare marker ends it, and its children fall out.
+      const bare = !line && n.type !== "checkListItem";
+      const gap = !bare && kids.some((k) => !LIST_TYPES.has(k.type)) ? [""] : [];
       // Children line up with the item's text after the list marker; a task box is text, not marker.
       const pad = " ".repeat(n.type === "checkListItem" ? 2 : marker.length);
       return [first, ...gap, ...indent(renderSiblings(kids), pad)];
@@ -808,12 +837,7 @@ function renderBlock(n: BlockTreeNode, marker: string): string[] {
     }
     case "toggleListItem": {
       const style = n.props.style ? ` data-style="${encodeAttr(String(n.props.style))}"` : "";
-      return [
-        `<details${style}>`,
-        `<summary>${line}</summary>`,
-        ...(kids.length ? ["", ...renderSiblings(kids), ""] : []),
-        "</details>",
-      ];
+      return details(style, line, kids);
     }
     case "footnote": {
       const first = `[^${String(n.props.label ?? "")}]: ${line}`.trimEnd();

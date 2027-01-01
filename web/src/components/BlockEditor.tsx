@@ -75,6 +75,7 @@ import { MentionMenu, type MenuItem, SlashMenu, slashItems } from "./SlashMenu";
 import { TableDrop } from "./TableDrop";
 import { TableKeys } from "./TableKeys";
 import { type BnPartialBlock, schema } from "./schema";
+import { ToggleKeys } from "./ToggleBlock";
 
 // BlockNote's JSON as the converters below read and write it. Looser than the schema's own
 // types: blocks built from core data reach BlockNote through one cast, in coreBlocksToBn.
@@ -402,8 +403,9 @@ const SIDE_MENU_OPTIONS = {
   },
 };
 
-// .mention-menu animates itself: a fade on BlockNote's wrapper would switch off its glass blur meanwhile.
-const MENTION_MENU_OPTIONS = { useTransitionStylesProps: { duration: 0 } };
+// No fade on BlockNote's wrapper. "/" opens at once: a fade makes typing feel slow.
+// .mention-menu animates itself, and the fade would switch off its glass blur meanwhile.
+const SUGGESTION_MENU_OPTIONS = { useTransitionStylesProps: { duration: 0 } };
 
 function MinimalSideMenu() {
   return (
@@ -574,7 +576,7 @@ export function BlockEditor({
       initialContent: initialBn,
       uploadFile: (file: File) => api.uploadBlob(file),
       pasteHandler: markdownPasteHandler(coreBlocksToBn),
-      extensions: [MarkdownInputRules, TableKeys(), TableDrop()],
+      extensions: [MarkdownInputRules, TableKeys(), TableDrop(), ToggleKeys()],
     },
     [docKey],
   );
@@ -589,9 +591,12 @@ export function BlockEditor({
     editor.updateBlock = (ref, update) => {
       const from = editor.getBlock(ref)?.type;
       const to = update.type as string | undefined;
-      const props = update.props as { textAlignment?: string } | undefined;
+      const props = update.props as { textAlignment?: string; isToggleable?: boolean } | undefined;
       if ((to === "image" || to === "drawing") && from !== to && props?.textAlignment === undefined)
         update = { ...update, props: { ...props, textAlignment: "center" } } as typeof update;
+      // A toggle made a heading from the slash menu or a shortcut stays a toggle, as with typed `## `.
+      if (from === "toggleListItem" && to === "heading" && props?.isToggleable === undefined)
+        update = { ...update, props: { ...props, isToggleable: true } } as typeof update;
       return updateBlock(ref, update);
     };
     return () => {
@@ -936,7 +941,7 @@ export function BlockEditor({
             getItems={getMentionItems}
             suggestionMenuComponent={MentionMenu}
             onItemClick={(item) => item.onItemClick()}
-            floatingUIOptions={MENTION_MENU_OPTIONS}
+            floatingUIOptions={SUGGESTION_MENU_OPTIONS}
           />
           {editable && (
             <SuggestionMenuController
@@ -944,6 +949,7 @@ export function BlockEditor({
               getItems={getSlashItems}
               suggestionMenuComponent={SlashMenu}
               onItemClick={(item) => item.onItemClick()}
+              floatingUIOptions={SUGGESTION_MENU_OPTIONS}
             />
           )}
         </BlockNoteView>

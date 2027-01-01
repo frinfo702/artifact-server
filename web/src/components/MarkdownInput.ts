@@ -8,6 +8,8 @@ import {
 } from "@artifact/core";
 import { type BlockNoteEditorOptions, createExtension } from "@blocknote/core";
 import { InputRule, inputRules } from "@tiptap/pm/inputrules";
+import { Fragment, type Node, Slice } from "@tiptap/pm/model";
+import { Plugin } from "@tiptap/pm/state";
 import { collectFootnotes } from "./Footnotes";
 import type { BnPartialBlock, Editor, schema } from "./schema";
 
@@ -98,12 +100,33 @@ export function markdownPasteHandler(toBn: ToBn): PasteHandler {
   };
 }
 
+/** Pasting into an empty block replaces it, so text pasted right after `## ` or `- ` would come out as
+ *  a paragraph. When the pasted content starts with a paragraph, that paragraph takes `into`'s type. */
+export function keepEmptyBlockType(slice: Slice, into: Node): Slice {
+  const { type } = into;
+  if (into.content.size || type.name === "paragraph" || type.spec.code) return slice;
+  if (!type.isTextblock || !type.isInGroup("blockContent")) return slice;
+  const retype = (nodes: Fragment): Fragment => {
+    const first = nodes.firstChild;
+    if (!first || first.isText) return nodes;
+    return nodes.replaceChild(
+      0,
+      first.type.name === "paragraph"
+        ? type.create(into.attrs, first.content)
+        : first.type.isInGroup("blockContent")
+          ? first
+          : first.copy(retype(first.content)),
+    );
+  };
+  return new Slice(retype(slice.content), slice.openStart, slice.openEnd);
+}
+
 /** Typing shortcuts for the syntax BlockNote lacks: `$x$`, `$$ `, and `[!NOTE] ` in a quote. */
 export const MarkdownInputRules = createExtension({
   key: "markdownInputRules",
   // BlockNote's own ``` rule passes empty content, which drops the cursor into the next block.
   // Ours replaces it, so it has to be tried first.
-  runsBefore: ["code-block-keyboard-shortcuts"],
+  runsBefore: ["code-block-keyboard-shortcuts", "heading-shortcuts"],
   inputRules: [
     {
       find: /^```(.*?)\s$/,
@@ -111,6 +134,14 @@ export const MarkdownInputRules = createExtension({
         type: "codeBlock",
         props: normalizeBlockProps("codeBlock", { language: match[1].trim() || "text" }),
       }),
+    },
+    {
+      // `## ` in a toggle makes its title a heading; BlockNote's rule would drop the toggle.
+      find: /^(#{1,6})\s$/,
+      replace: ({ match, editor }) =>
+        editor.getTextCursorPosition().block.type === "toggleListItem"
+          ? { type: "heading", props: { level: match[1].length, isToggleable: true } }
+          : undefined,
     },
     {
       // In a quote (`> ` already made one), `[!NOTE] ` turns it into that alert.
@@ -128,6 +159,12 @@ export const MarkdownInputRules = createExtension({
     },
   ],
   prosemirrorPlugins: [
+    new Plugin({
+      props: {
+        transformPasted: (slice, view) =>
+          keepEmptyBlockType(slice, view.state.selection.$from.parent),
+      },
+    }),
     inputRules({
       rules: [
         // The character typed after `$E = mc^2$` makes it an inline equation. Waiting for it lets

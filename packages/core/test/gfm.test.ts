@@ -160,6 +160,32 @@ describe("block constructs", () => {
     expect(nested.b).toEqual(nested.a);
   });
 
+  it("keeps a heading that is a toggle's title", () => {
+    const { a, b, out } = roundTrip(
+      "<details>\n<summary><h2>Plan</h2></summary>\n\nbody\n\n</details>",
+    );
+    expect(a).toMatchObject([
+      {
+        type: "heading",
+        props: { level: 2, isToggleable: true },
+        content: [{ type: "text", text: "Plan" }],
+        children: [{ type: "paragraph" }],
+      },
+    ]);
+    expect(b).toEqual(a);
+    expect(out).toContain("<summary><h2>Plan</h2></summary>");
+  });
+
+  it("keeps empty list items: a task stays a task, and children stay nested", () => {
+    const { a, b } = roundTrip("- [ ]\n- [x]\n  - [ ] sub\n-\n  ```js\n  code\n  ```");
+    expect(a).toMatchObject([
+      { type: "checkListItem", props: { checked: false }, content: [] },
+      { type: "checkListItem", props: { checked: true }, children: [{ type: "checkListItem" }] },
+      { type: "bulletListItem", content: [], children: [{ type: "codeBlock" }] },
+    ]);
+    expect(b).toEqual(a);
+  });
+
   it("reads images: titled, linked, sized, dark variant", () => {
     const md = [
       '![Alt](a.png "Title")',
