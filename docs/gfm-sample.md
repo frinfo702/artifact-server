@@ -81,6 +81,13 @@ Polling cost **3x** more requests than the socket.
 
 </details>
 
+<details>
+<summary><h2>Reconnecting after a disconnect</h2></summary>
+
+The client resumes from the last checkpoint.
+
+</details>
+
 <details data-style="peek">
 <summary>Rollout log</summary>
 

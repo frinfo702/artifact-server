@@ -67,6 +67,7 @@ import {
 import { type FC, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import type { PeerPresence } from "../sync-client";
+import { commentAnchor } from "./Comments";
 import { collectFootnotes, setFootnoteNotes } from "./Footnotes";
 import { MarkdownInputRules, markdownPasteHandler, pasteMarkdown } from "./MarkdownInput";
 import { ReactionMenu } from "./Reactions";
@@ -632,25 +633,15 @@ export function BlockEditor({
 
   const extractCurrentAnchor = useCallback((): CommentAnchor | null => {
     try {
-      const pos = editor.getTextCursorPosition();
-      const block = pos.block;
-      const selText = editor.getSelectedText() || "";
-      const fullText = Array.from(
-        Array.isArray(block.content)
-          ? block.content.map((c) => (c.type === "text" ? c.text : "")).join("")
-          : "",
-      );
-      const quote = selText.trim();
-      if (quote) {
-        const joined = fullText.join("");
-        const idx = joined.indexOf(quote);
-        if (idx >= 0) {
-          const start_offset = Array.from(joined.slice(0, idx)).length;
-          const end_offset = start_offset + Array.from(quote).length;
-          return { block_id: block.id, quote, start_offset, end_offset };
-        }
-      }
-      return { block_id: block.id, ...(quote ? { quote } : {}) };
+      const { block } = editor.getTextCursorPosition();
+      const view = editor.prosemirrorView;
+      const { from, to } = view.state.selection;
+      const start = view.domAtPos(from);
+      const end = view.domAtPos(to);
+      const range = document.createRange();
+      range.setStart(start.node, start.offset);
+      range.setEnd(end.node, end.offset);
+      return commentAnchor(view.dom, block.id, range);
     } catch {
       return null;
     }
@@ -685,7 +676,7 @@ export function BlockEditor({
       setGuestBubble({
         top: rect.top - containerRect.top - 36,
         left: Math.max(0, rect.left - containerRect.left + rect.width / 2 - 52),
-        anchor: { block_id: blockId, quote: sel.toString().trim() },
+        anchor: commentAnchor(containerRef.current, blockId, range),
       });
     };
     document.addEventListener("selectionchange", onSelectionChange);

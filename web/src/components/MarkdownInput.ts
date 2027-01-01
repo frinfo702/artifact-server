@@ -6,9 +6,9 @@ import {
   markdownToBlocks,
   normalizeBlockProps,
 } from "@artifact/core";
-import { type BlockNoteEditorOptions, createExtension } from "@blocknote/core";
+import { type BlockNoteEditorOptions, blockToNode, createExtension } from "@blocknote/core";
 import { InputRule, inputRules } from "@tiptap/pm/inputrules";
-import { Fragment, type Node, Slice } from "@tiptap/pm/model";
+import { type Fragment, type Node, Slice } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
 import { collectFootnotes } from "./Footnotes";
 import type { BnPartialBlock, Editor, schema } from "./schema";
@@ -51,8 +51,32 @@ function renameTakenFootnotes(blocks: Block[], taken: Set<string>) {
 }
 
 /** Paste Markdown at the selection through the core importer: the app's only Markdown paste path. */
-export function pasteMarkdown(editor: Editor, md: string, toBn: ToBn) {
+export function pasteMarkdown(editor: Editor, md: string, toBn: ToBn, plain = false) {
   const { blocks } = markdownToBlocks(md, { title: false });
+  // Markdown folds soft breaks and trims spaces. Keep literal clipboard text when it has no formatting.
+  if (
+    plain &&
+    blocks.every(
+      (b) =>
+        b.type === "paragraph" &&
+        Array.isArray(b.content) &&
+        b.content.every((n) => n.type === "text" && !n.styles),
+    )
+  ) {
+    const view = editor.prosemirrorView;
+    const paragraph = blockToNode(
+      { type: "paragraph", content: md.replace(/\r\n?/g, "\n") },
+      view.state.schema,
+    ).child(0);
+    view.dispatch(
+      view.state.tr
+        .replaceSelection(new Slice(paragraph.content, 0, 0))
+        .setMeta("paste", true)
+        .setMeta("uiEvent", "paste")
+        .scrollIntoView(),
+    );
+    return;
+  }
   renameTakenFootnotes(blocks, new Set(collectFootnotes(editor.document).keys()));
   editor.pasteHTML(editor.blocksToFullHTML(toBn(blocks)), true);
 }
@@ -95,7 +119,12 @@ export function markdownPasteHandler(toBn: ToBn): PasteHandler {
       !OUR_SYNTAX.test(md)
     )
       return defaultPasteHandler();
-    pasteMarkdown(editor, md, toBn);
+    pasteMarkdown(
+      editor,
+      md,
+      toBn,
+      !vscode && !types.includes("text/markdown") && !types.includes("text/html"),
+    );
     return true;
   };
 }

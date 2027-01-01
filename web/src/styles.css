@@ -951,12 +951,7 @@ body {
   @starting-style { .artifact-math-pop { transform: none; } }
 }
 
-/* Toggle: the style switch (edit mode), and Peek — collapsed still shows two faded lines. */
-.bn-toggle-wrapper > .artifact-toggle-style { flex-shrink: 0; margin: -2px 0 -2px 8px; opacity: 0; transition: opacity 150ms ease-out; }
-.bn-block-content:is(:hover, :focus-within) .artifact-toggle-style,
-.artifact-toggle-style:focus-visible,
-.artifact-toggle-style[aria-pressed="true"] { opacity: 1; }
-@media (hover: none) { .bn-toggle-wrapper > .artifact-toggle-style { opacity: 1; } }
+/* Peek: collapsed toggles still show two faded lines. */
 .bn-block-content[data-content-type="toggleListItem"] { position: relative; }
 .bn-block:has(> .bn-block-content[data-style="peek"] > div > .bn-toggle-wrapper[data-show-children="false"]) > .bn-block-group {
   display: block;
