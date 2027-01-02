@@ -13,11 +13,12 @@ import { InlineMath } from "./InlineMath";
 import { ArtifactMention } from "./MentionInline";
 import { Kbd, Sub, Sup } from "./marks";
 import { NumberedListBlock } from "./NumberedList";
-import { ToggleBlock } from "./ToggleBlock";
+import { HeadingBlock, ToggleBlock } from "./ToggleBlock";
 
 export const schema = BlockNoteSchema.create({
   blockSpecs: {
     ...defaultBlockSpecs,
+    heading: HeadingBlock(),
     callout: Callout(),
     codeBlock: CodeBlock(),
     toggleListItem: ToggleBlock(),

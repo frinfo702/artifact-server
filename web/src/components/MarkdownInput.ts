@@ -6,8 +6,10 @@ import {
   markdownToBlocks,
   normalizeBlockProps,
 } from "@artifact/core";
-import { type BlockNoteEditorOptions, createExtension } from "@blocknote/core";
+import { type BlockNoteEditorOptions, blockToNode, createExtension } from "@blocknote/core";
 import { InputRule, inputRules } from "@tiptap/pm/inputrules";
+import { type Fragment, type Node, Slice } from "@tiptap/pm/model";
+import { Plugin } from "@tiptap/pm/state";
 import { collectFootnotes } from "./Footnotes";
 import type { BnPartialBlock, Editor, schema } from "./schema";
 
@@ -49,8 +51,32 @@ function renameTakenFootnotes(blocks: Block[], taken: Set<string>) {
 }
 
 /** Paste Markdown at the selection through the core importer: the app's only Markdown paste path. */
-export function pasteMarkdown(editor: Editor, md: string, toBn: ToBn) {
+export function pasteMarkdown(editor: Editor, md: string, toBn: ToBn, plain = false) {
   const { blocks } = markdownToBlocks(md, { title: false });
+  // Markdown folds soft breaks and trims spaces. Keep literal clipboard text when it has no formatting.
+  if (
+    plain &&
+    blocks.every(
+      (b) =>
+        b.type === "paragraph" &&
+        Array.isArray(b.content) &&
+        b.content.every((n) => n.type === "text" && !n.styles),
+    )
+  ) {
+    const view = editor.prosemirrorView;
+    const paragraph = blockToNode(
+      { type: "paragraph", content: md.replace(/\r\n?/g, "\n") },
+      view.state.schema,
+    ).child(0);
+    view.dispatch(
+      view.state.tr
+        .replaceSelection(new Slice(paragraph.content, 0, 0))
+        .setMeta("paste", true)
+        .setMeta("uiEvent", "paste")
+        .scrollIntoView(),
+    );
+    return;
+  }
   renameTakenFootnotes(blocks, new Set(collectFootnotes(editor.document).keys()));
   editor.pasteHTML(editor.blocksToFullHTML(toBn(blocks)), true);
 }
@@ -93,9 +119,35 @@ export function markdownPasteHandler(toBn: ToBn): PasteHandler {
       !OUR_SYNTAX.test(md)
     )
       return defaultPasteHandler();
-    pasteMarkdown(editor, md, toBn);
+    pasteMarkdown(
+      editor,
+      md,
+      toBn,
+      !vscode && !types.includes("text/markdown") && !types.includes("text/html"),
+    );
     return true;
   };
+}
+
+/** Pasting into an empty block replaces it, so text pasted right after `## ` or `- ` would come out as
+ *  a paragraph. When the pasted content starts with a paragraph, that paragraph takes `into`'s type. */
+export function keepEmptyBlockType(slice: Slice, into: Node): Slice {
+  const { type } = into;
+  if (into.content.size || type.name === "paragraph" || type.spec.code) return slice;
+  if (!type.isTextblock || !type.isInGroup("blockContent")) return slice;
+  const retype = (nodes: Fragment): Fragment => {
+    const first = nodes.firstChild;
+    if (!first || first.isText) return nodes;
+    return nodes.replaceChild(
+      0,
+      first.type.name === "paragraph"
+        ? type.create(into.attrs, first.content)
+        : first.type.isInGroup("blockContent")
+          ? first
+          : first.copy(retype(first.content)),
+    );
+  };
+  return new Slice(retype(slice.content), slice.openStart, slice.openEnd);
 }
 
 /** Typing shortcuts for the syntax BlockNote lacks: `$x$`, `$$ `, and `[!NOTE] ` in a quote. */
@@ -103,7 +155,7 @@ export const MarkdownInputRules = createExtension({
   key: "markdownInputRules",
   // BlockNote's own ``` rule passes empty content, which drops the cursor into the next block.
   // Ours replaces it, so it has to be tried first.
-  runsBefore: ["code-block-keyboard-shortcuts"],
+  runsBefore: ["code-block-keyboard-shortcuts", "heading-shortcuts"],
   inputRules: [
     {
       find: /^```(.*?)\s$/,
@@ -111,6 +163,14 @@ export const MarkdownInputRules = createExtension({
         type: "codeBlock",
         props: normalizeBlockProps("codeBlock", { language: match[1].trim() || "text" }),
       }),
+    },
+    {
+      // `## ` in a toggle makes its title a heading; BlockNote's rule would drop the toggle.
+      find: /^(#{1,6})\s$/,
+      replace: ({ match, editor }) =>
+        editor.getTextCursorPosition().block.type === "toggleListItem"
+          ? { type: "heading", props: { level: match[1].length, isToggleable: true } }
+          : undefined,
     },
     {
       // In a quote (`> ` already made one), `[!NOTE] ` turns it into that alert.
@@ -128,6 +188,12 @@ export const MarkdownInputRules = createExtension({
     },
   ],
   prosemirrorPlugins: [
+    new Plugin({
+      props: {
+        transformPasted: (slice, view) =>
+          keepEmptyBlockType(slice, view.state.selection.$from.parent),
+      },
+    }),
     inputRules({
       rules: [
         // The character typed after `$E = mc^2$` makes it an inline equation. Waiting for it lets

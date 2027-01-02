@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { type Block } from "@artifact/core";
+import type { Block } from "@artifact/core";
 import { BlockNoteEditor } from "@blocknote/core";
 import { bnBlocksToTreeInput, coreBlocksToBn } from "../src/components/BlockEditor";
 import { schema } from "../src/components/schema";

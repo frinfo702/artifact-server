@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { BlockNoteEditor, blockToNode } from "@blocknote/core";
+import { history, undo } from "@tiptap/pm/history";
 import type { Node } from "@tiptap/pm/model";
 import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { applyRemoteBlocks } from "../src/components/remote";
@@ -69,6 +70,44 @@ function cursor(state: EditorState) {
   }
 }
 
+function receive(state: EditorState, remote: Spec[]) {
+  const view = {
+    state,
+    dispatch(tr: Transaction) {
+      state = state.apply(tr);
+    },
+  };
+  applyRemoteBlocks({ prosemirrorView: view } as never, remote as never);
+  return state;
+}
+
+const paragraphs = (...texts: string[]) =>
+  texts.map((content, i) => ({ id: `p${i}`, type: "paragraph", content }));
+
+test("remote edits on both sides keep the selected text in either direction", () => {
+  const doc = toDoc(paragraphs("abcde"));
+  for (const [from, to] of [
+    [5, 7],
+    [7, 5],
+  ]) {
+    const state = EditorState.create({ doc, selection: TextSelection.create(doc, from, to) });
+    const next = receive(state, paragraphs("XXabcde!"));
+    expect(next.tr.insertText("_").doc.textContent).toBe("XXab_e!");
+    expect(next.selection.anchor).toBe(from + 2);
+  }
+});
+
+test("undo still removes only local typing between two remote edits", () => {
+  const doc = toDoc(paragraphs("A", "B", "C"));
+  let state = EditorState.create({ doc, plugins: [history()] });
+  state = state.apply(state.tr.insertText("x", 9));
+  state = receive(state, paragraphs("A!", "Bx", "C!"));
+  undo(state, (tr) => {
+    state = state.apply(tr);
+  });
+  expect(state.doc.eq(toDoc(paragraphs("A!", "B", "C!")))).toBe(true);
+});
+
 test("matches the remote document and leaves the cursor in unchanged blocks", () => {
   for (let n = 0; n < 2000; n++) {
     seed = n * 7 + 1;
@@ -83,17 +122,9 @@ test("matches the remote document and leaves the cursor in unchanged blocks", ()
     let state = EditorState.create({ doc, selection });
     const before = cursor(state);
 
-    const view = {
-      get state() {
-        return state;
-      },
-      dispatch(tr: Transaction) {
-        state = state.apply(tr);
-      },
-    };
-    applyRemoteBlocks({ prosemirrorView: view } as never, remote as never);
+    state = receive(state, remote);
 
-    expect(state.doc.toString(), `seed ${n}`).toBe(toDoc(remote).toString());
+    expect(state.doc.eq(toDoc(remote)), `seed ${n}`).toBe(true);
     let same: Node | undefined;
     state.doc.descendants((node) => {
       if (node.attrs.id === before?.id) same = node;

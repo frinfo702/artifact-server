@@ -102,17 +102,20 @@ body {
   padding-inline: 0 !important;
   font-family: var(--sans);
 }
-.bn-block-content[data-content-type="heading"] h1 {
+.bn-block-content[data-content-type="heading"] h1,
+.bn-toggle-wrapper:has(> h1) > .bn-toggle-button {
   font-size: 1.65rem;
   font-weight: 600;
   letter-spacing: -0.025em;
 }
-.bn-block-content[data-content-type="heading"] h2 {
+.bn-block-content[data-content-type="heading"] h2,
+.bn-toggle-wrapper:has(> h2) > .bn-toggle-button {
   font-size: 1.25rem;
   font-weight: 600;
   letter-spacing: -0.02em;
 }
-.bn-block-content[data-content-type="heading"] h3 {
+.bn-block-content[data-content-type="heading"] h3,
+.bn-toggle-wrapper:has(> h3) > .bn-toggle-button {
   font-size: 1.05rem;
   font-weight: 600;
 }
@@ -324,10 +327,9 @@ body {
   height: 32px !important;
   transform: translate(-10px, 22px);
 }
-/* Boxed and toggle blocks start their first line lower than a paragraph does. */
+/* Boxed blocks start their first line lower than a paragraph does. */
 .bn-side-menu[data-block-type="callout"] { transform: translateY(9px); }
 .bn-side-menu[data-block-type="codeBlock"] { transform: translateY(17px); } /* level with the toolbar */
-.bn-side-menu[data-block-type="toggleListItem"] { transform: translateY(2px); }
 .bn-shadcn .bn-side-menu .bn-button {
   width: 18px !important;
   height: 20px !important;
@@ -949,12 +951,7 @@ body {
   @starting-style { .artifact-math-pop { transform: none; } }
 }
 
-/* Toggle: the style switch (edit mode), and Peek — collapsed still shows two faded lines. */
-.bn-toggle-wrapper > .artifact-toggle-style { margin-left: 8px; opacity: 0; transition: opacity 150ms ease-out; }
-.bn-block-content:is(:hover, :focus-within) .artifact-toggle-style,
-.artifact-toggle-style:focus-visible,
-.artifact-toggle-style[aria-pressed="true"] { opacity: 1; }
-@media (hover: none) { .bn-toggle-wrapper > .artifact-toggle-style { opacity: 1; } }
+/* Peek: collapsed toggles still show two faded lines. */
 .bn-block-content[data-content-type="toggleListItem"] { position: relative; }
 .bn-block:has(> .bn-block-content[data-style="peek"] > div > .bn-toggle-wrapper[data-show-children="false"]) > .bn-block-group {
   display: block;
@@ -969,7 +966,7 @@ body {
 .artifact-peek-more {
   position: absolute;
   top: calc(100% + 50px);
-  left: 18px;
+  left: 16px;
   padding: 2px 8px;
   border: 0;
   border-radius: 6px;
@@ -1085,6 +1082,12 @@ body {
 .sg-empty[data-loading] { animation: pane-fade 150ms ease-out 200ms backwards; }
 .sg-empty { display: flex; justify-content: space-between; gap: 16px; padding: 8px 10px; font-size: 13px; color: var(--ink-muted); }
 .sg-empty span { color: rgba(0, 0, 0, 0.3); white-space: nowrap; }
+/* Toggle: the chevron sits in the 24px marker column, level with the first line however far the text
+   wraps. 1lh is that line's height: the button takes the heading sizes set above. */
+.bn-toggle-wrapper { align-items: flex-start; width: 100%; }
+.bn-block-content > div:has(> .bn-toggle-wrapper) { flex: 1; min-width: 0; }
+.bn-toggle-wrapper > :is(p, h1, h2, h3, h4, h5, h6) { flex: 1; min-width: 0; }
+.bn-toggle-button { flex-shrink: 0; align-items: center; justify-content: center; width: 24px; height: 24px; margin-block: calc((1lh - 24px) / 2); padding: 0; }
 /* Toggle chevron: muted until hovered or open, turns on open. */
 .bn-toggle-button { color: var(--ink-muted); border-radius: 5px; transition: transform 150ms var(--ease-out), color 150ms ease-out, background-color 150ms ease-out; }
 .bn-toggle-button > svg { width: 16px; height: 16px; }
@@ -1111,7 +1114,6 @@ body {
   mask-image: none;
 }
 .artifact-math-editor textarea { field-sizing: content; max-height: 160px; }
-.bn-toggle-wrapper:has(> .artifact-toggle-style) { width: 100%; }
 /* Image resize handles: a quiet hairline pill instead of BlockNote's solid black bar. A dark fill with
    a faint light ring reads on light and dark images alike; the ::before keeps a 16px-wide grab area. */
 [data-file-block] .bn-visual-media-wrapper > .bn-resize-handle {
