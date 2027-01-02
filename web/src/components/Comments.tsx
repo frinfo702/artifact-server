@@ -40,10 +40,15 @@ function blockContent(root: HTMLElement, blockId: string) {
   );
 }
 
+function commentScope(root: HTMLElement, blockId: string) {
+  const block = blockContent(root, blockId);
+  return block?.querySelector(".artifact-callout-text") ?? block;
+}
+
 export function commentAnchor(root: HTMLElement, blockId: string, range: Range): CommentAnchor {
   const text = range.toString();
   const quote = text.trim();
-  const scope = blockContent(root, blockId);
+  const scope = commentScope(root, blockId);
   if (!quote) return { block_id: blockId };
   if (!scope?.contains(range.commonAncestorContainer)) return { block_id: blockId, quote };
   // Count the same DOM text as findRange, including links and split formatting spans.
@@ -63,9 +68,9 @@ export function commentAnchor(root: HTMLElement, blockId: string, range: Range):
  * The anchor's text as a DOM Range, or null when the quote is gone. With several matches in the
  * block, the one nearest the stored offset wins.
  */
-function findRange(root: HTMLElement, a: CommentAnchor): Range | null {
+export function findRange(root: HTMLElement, a: CommentAnchor): Range | null {
   if (!a.quote) return null;
-  const scope = blockContent(root, a.block_id);
+  const scope = commentScope(root, a.block_id);
   if (!scope) return null;
   const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
   const nodes: Text[] = [];
